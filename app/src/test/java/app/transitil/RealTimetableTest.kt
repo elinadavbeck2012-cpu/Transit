@@ -4,8 +4,10 @@ import app.transitil.data.GeoPoint
 import app.transitil.data.IsraelZone
 import app.transitil.data.TimetableState
 import app.transitil.data.TimetableStore
+import app.transitil.data.arrangeItineraries
 import app.transitil.data.mergeArrivals
 import app.transitil.data.parseLive
+import app.transitil.data.parsePlan
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -61,6 +63,19 @@ class RealTimetableTest {
             val merged = mergeArrivals(db.upcoming(stop.id, at), live, at)
             println("REAL ${stop.name}: ${live.vehicles.size} vehicles, live ${merged.count { it.isLive }}, of them in timetable ${merged.count { it.isLive && it.delayMinutes != null }}")
             merged.take(9).forEach { println("REAL   ${it.line.number} ${it.line.description} ${it.time.atZone(IsraelZone).toLocalTime()} ${it.status} ${it.delayMinutes}") }
+        }
+        // Answers of the route service, saved by hand. Every ride must exist in the timetable on the phone.
+        System.getenv("TRANSIT_PLAN_DIR")?.let(::File)?.listFiles()?.sorted()?.forEach { file ->
+            val all = parsePlan(file.readText())
+            val rides = all.flatMap { it.rides }.distinctBy { it.line.routeId to it.start }
+            val known = rides.count { ride ->
+                db.departures(ride.from.id!!, ride.start.minusSeconds(60), ride.start.plusSeconds(60)).any { it.line.routeId == ride.line.routeId && it.tripStart == ride.tripStart }
+            }
+            println("REAL plan ${file.name}: ${all.size} trips, ${rides.size} rides, in timetable $known")
+            arrangeItineraries(all, file.name.startsWith("b2") || file.name.startsWith("b3"), java.time.Instant.EPOCH).forEach { t ->
+                val also = timed("also") { t.rides.map { r -> if (r.line.mode == app.transitil.data.Mode.RAIL) emptyList() else db.linesBetween(r.from.id!!, r.to.id!!, r.start.minusSeconds(300), r.start.plusSeconds(1200)).map { it.number } } }
+                println("REAL   ${t.start.atZone(IsraelZone).toLocalTime()}-${t.end.atZone(IsraelZone).toLocalTime()} x${t.transfers} walk ${t.walkMinutes} " + t.rides.map { it.line.number + ">" + it.line.description } + " also " + also)
+            }
         }
         println("REAL geojson " + timed("geojson") { db.stopsGeoJson() }.length)
     }

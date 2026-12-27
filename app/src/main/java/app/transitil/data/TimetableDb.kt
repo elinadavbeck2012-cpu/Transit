@@ -211,6 +211,20 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
     fun timesOn(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> =
         departuresOn(date, callsAt(stopId, routes), 0, 48 * 3600).filter { it.canBoard }.map { it.time }.distinct().sorted()
 
+    /** Other lines that go from one stop to another without a change and leave within [from]..[until]. */
+    fun linesBetween(boardAt: Int, alightAt: Int, from: Instant, until: Instant): List<LineRef> {
+        val direct = db.list(
+            "select p.route, p.stops from stop_pattern a join stop_pattern b on b.pattern = a.pattern join pattern p on p.id = a.pattern where a.stop = ? and b.stop = ?",
+            boardAt, alightAt,
+        ) { c ->
+            val stops = decodePatternStops(c.getBlob(1))
+            val board = stops.indexOfFirst { it.stopId == boardAt && it.canBoard }
+            c.getInt(0).takeIf { board >= 0 && stops.drop(board + 1).any { it.stopId == alightAt && it.canAlight } }
+        }.filterNotNull().toSet()
+        if (direct.isEmpty()) return emptyList()
+        return departures(boardAt, from, until).filter { it.canBoard && it.line.routeId in direct }.map { it.line }.distinctBy { it.number to it.agency }
+    }
+
     fun path(shapeId: Int): List<GeoPoint> = db.list("select points from shape where id = ?", shapeId) { decodeShape(it.getBlob(0)) }.firstOrNull().orEmpty()
 
     /** Every direction of the line that [routeId] belongs to; the busiest pattern stands for each. */

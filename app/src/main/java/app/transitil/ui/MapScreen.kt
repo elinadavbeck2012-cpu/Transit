@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import app.transitil.R
 import app.transitil.data.GeoPoint
 import app.transitil.data.LineRef
+import app.transitil.data.Place
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 
@@ -58,6 +60,8 @@ fun MapScreen(
     onClosePanel: () -> Unit,
     onLocate: () -> Unit,
     onAbout: () -> Unit,
+    onRoute: (Place) -> Unit = {},
+    onPoint: (GeoPoint) -> Unit = {},
 ) {
     var locateTaps by rememberSaveable { mutableIntStateOf(0) }
     var offline by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +78,7 @@ fun MapScreen(
         Box(Modifier.weight(1f)) {
             TransitMap(
                 dark, stringResource(R.string.map_label), camera, Modifier.fillMaxSize(),
-                stopsGeoJson = stopsGeoJson, pin = place?.point ?: stop?.stop?.point, me = me, attempt = attempt, onStop = onStop, onLoadFailed = { offline = it },
+                stopsGeoJson = stopsGeoJson, pin = place?.point ?: stop?.stop?.point, me = me, attempt = attempt, onStop = onStop, onLongPress = onPoint, onLoadFailed = { offline = it },
             )
             Column(
                 Modifier.padding(top = padding.calculateTopPadding()).padding(12.dp),
@@ -95,7 +99,7 @@ fun MapScreen(
             MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
         }
         when {
-            stop != null -> Panel(stop.stop.name, stopSubtitle(stop.stop), onClosePanel) {
+            stop != null -> Panel(stop.stop.name, stopSubtitle(stop.stop), onClosePanel, { onRoute(stop.stop.asPlace()) }) {
                 if (stop.lines.isEmpty()) Text(stringResource(R.string.no_lines), Modifier.padding(16.dp))
                 else {
                     var allLines by rememberSaveable(stop.stop.id) { mutableStateOf(false) }
@@ -104,7 +108,7 @@ fun MapScreen(
                     else ArrivalList(arrivals?.takeIf { it.stopId == stop.stop.id }, onRefresh) { onLine(it.line, stop.stop.id) }
                 }
             }
-            place != null -> Panel(place.name, place.area, onClosePanel) {
+            place != null -> Panel(place.name, place.area, onClosePanel, { onRoute(place) }) {
                 PanelLabel(stringResource(R.string.stops_near_place))
                 when {
                     nearPlace == null -> Unit
@@ -123,7 +127,7 @@ private fun PanelLabel(text: String) = Text(
 )
 
 @Composable
-private fun Panel(title: String, subtitle: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun Panel(title: String, subtitle: String, onClose: () -> Unit, onRoute: () -> Unit, content: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -131,6 +135,7 @@ private fun Panel(title: String, subtitle: String, onClose: () -> Unit, content:
                     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Button(onRoute) { Text(stringResource(R.string.route_here)) }
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)

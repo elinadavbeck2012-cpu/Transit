@@ -54,6 +54,10 @@ fun SearchScreen(
     onStop: (Stop) -> Unit,
     onPlace: (Place) -> Unit,
     onRetry: () -> Unit,
+    /** True when choosing where a route starts or ends, where a line is no answer. */
+    picking: Boolean = false,
+    /** Offers the current location when not null. */
+    onMyLocation: (() -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -89,10 +93,11 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (query.isBlank()) {
-                item { Hint(stringResource(R.string.search_start)) }
+                if (onMyLocation != null) item { Section(null) { PlaceRow(R.drawable.ic_locate, stringResource(R.string.my_place), "", onMyLocation) } }
+                if (!picking) item { Hint(stringResource(R.string.search_start) + "\n\n" + stringResource(R.string.search_map_tip)) }
                 return@LazyColumn
             }
-            if (results.lines.isNotEmpty()) item {
+            if (results.lines.isNotEmpty() && !picking) item {
                 Section(stringResource(R.string.search_lines)) { results.lines.forEach { LineRow(it, it.description) { onLine(it) } } }
             }
             if (results.stops.isNotEmpty()) item {
@@ -104,7 +109,7 @@ fun SearchScreen(
                     MessageCard(stringResource(R.string.search_places_offline), stringResource(R.string.retry), onAction = onRetry)
                 }
                 else -> if (results.places.isNotEmpty()) item {
-                    Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(it) { onPlace(it) } } }
+                    Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
                 }
             }
             if (results.isEmpty) item { Hint(stringResource(R.string.search_empty)) }
@@ -117,15 +122,15 @@ private fun Hint(text: String) =
     Text(text, Modifier.padding(4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun PlaceRow(place: Place, onClick: () -> Unit) {
+private fun PlaceRow(icon: Int, name: String, area: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_pin), null, tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
         Column {
-            Text(place.name, style = MaterialTheme.typography.titleMedium)
-            if (place.area.isNotEmpty()) Text(place.area, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            if (area.isNotEmpty()) Text(area, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

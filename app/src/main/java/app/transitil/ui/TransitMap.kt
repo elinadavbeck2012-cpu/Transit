@@ -118,6 +118,7 @@ fun TransitMap(
     me: GeoPoint? = null,
     attempt: Int = 0,
     onStop: (Int) -> Unit = {},
+    onLongPress: (GeoPoint) -> Unit = {},
     onLoadFailed: (Boolean) -> Unit = {},
 ) {
     if (!LocalMapEnabled.current) return
@@ -131,6 +132,7 @@ fun TransitMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val currentOnStop by rememberUpdatedState(onStop)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnFailed by rememberUpdatedState(onLoadFailed)
     var saved by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
     var shownKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -198,6 +200,7 @@ fun TransitMap(
                 }
                 hit.isNotEmpty()
             }
+            m.addOnMapLongClickListener { currentOnLongPress(GeoPoint(it.latitude, it.longitude)); true }
             map = m
         }
     }

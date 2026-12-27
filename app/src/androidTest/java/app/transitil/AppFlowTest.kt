@@ -139,6 +139,36 @@ class AppFlowTest {
         find(By.text("כתובות ומקומות"))
         shot("07-search-address")
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
+        // From here to an address, with the real service. The location was allowed by the first test.
+        find(By.text("המיקום שלי"))
+        find(By.textContains("מגיע ראשון"))
+        shot("23-route", 5_000)
+        tap(By.textContains("מגיע ראשון"))
+        find(By.textStartsWith("לצאת ב-"))
+        shot("24-trip", 10_000)
+        tap(By.desc("חזרה"))
+
+        tap(By.text("יציאה עכשיו"))
+        tap(By.text("הגעה עד שעה"))
+        // Tomorrow, because nobody can still leave for an arrival right now.
+        val tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Jerusalem")).plusDays(1).dayOfWeek.value
+        tap(By.text(listOf("שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון")[tomorrow - 1]))
+        tap(By.text("אישור"))
+        find(By.textStartsWith("הגעה עד:"))
+        find(By.textContains("יוצא הכי מאוחר"))
+        shot("25-route-arrive-by")
+
+        // From a stop instead of the current location, and back again.
+        tap(By.text("המיקום שלי"))
+        find(By.clazz("android.widget.EditText")).text = "5200"
+        Thread.sleep(3_000)
+        tap(By.textContains("בנייני האומה"))
+        find(By.textContains("יוצא הכי מאוחר"))
+        shot("26-route-from-stop")
+        tap(By.desc("החלפה בין מוצא ליעד"))
+        find(By.textContains("יוצא הכי מאוחר"))
+        repeat(4) { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20) }
+        tap(By.text("תחנות ליד היעד"))
         find(By.text("תחנות ליד המקום"))
         shot("08-address-on-map", 12_000)
     }
@@ -158,6 +188,10 @@ class AppFlowTest {
         tap(By.textContains("בנייני האומה"))
         find(By.text("הגעות"))
         find(By.textStartsWith("אין זמן אמת כרגע"))
+        tap(By.text("מסלול לכאן"))
+        find(By.textStartsWith("תכנון המסלול לא זמין כרגע"))
+        shot("27-offline-route")
+        tap(By.desc("חזרה"))
         find(By.text("לפי לוח זמנים"))
         shot("11-offline-map", 8_000)
         device.pressBack()

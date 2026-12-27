@@ -1,0 +1,185 @@
+package app.transitil.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.time.DateTimeException
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.util.Locale
+
+/** A stop on a ride. [id] is the stop's id in the timetable on the phone. */
+data class RideStop(val id: Int?, val name: String, val code: String, val point: GeoPoint, val time: Instant)
+
+sealed interface Leg {
+    val start: Instant
+    val end: Instant
+    val path: List<GeoPoint>
+
+    /** [meters] is null when no way through the streets is known, as to an underground platform. Then the time is a guess. */
+    data class Walk(override val start: Instant, override val end: Instant, override val path: List<GeoPoint>, val meters: Int?) : Leg
+
+    data class Ride(
+        override val start: Instant, override val end: Instant, override val path: List<GeoPoint>,
+        val line: LineRef,
+        /** When the vehicle leaves its first stop. Finds the same trip in the timetable and among live vehicles. */
+        val tripStart: Instant,
+        /** From where the user gets on to where they get off, both included. */
+        val stops: List<RideStop>,
+        /** Other lines that make the same ride at about the same time. */
+        val also: List<LineRef> = emptyList(),
+    ) : Leg {
+        val from get() = stops.first()
+        val to get() = stops.last()
+    }
+}
+
+data class Itinerary(val legs: List<Leg>) {
+    val start: Instant get() = legs.first().start
+    val end: Instant get() = legs.last().end
+    val rides get() = legs.filterIsInstance<Leg.Ride>()
+    val transfers get() = (rides.size - 1).coerceAtLeast(0)
+    val walkMinutes get() = legs.filterIsInstance<Leg.Walk>().sumOf { Duration.between(it.start, it.end).toMinutes() }.toInt()
+    val minutes get() = Duration.between(start, end).toMinutes().toInt()
+}
+
+/** Plans trips from door to door. Behind an interface so the provider can be replaced. */
+interface RoutePlanner {
+    /** Times come from timetables. Throws [IOException] when there is no usable answer; an empty list means no route. */
+    suspend fun plan(from: GeoPoint, to: GeoPoint, time: Instant, arriveBy: Boolean): List<Itinerary>
+}
+
+/** Terms: https://transitous.org/api/ */
+class TransitousRoutePlanner(private val http: OkHttpClient, private val endpoint: HttpUrl) : RoutePlanner {
+    override suspend fun plan(from: GeoPoint, to: GeoPoint, time: Instant, arriveBy: Boolean): List<Itinerary> {
+        fun GeoPoint.text() = "%.5f,%.5f".format(Locale.ROOT, lat, lon)
+        val url = endpoint.newBuilder()
+            .addQueryParameter("fromPlace", from.text()).addQueryParameter("toPlace", to.text())
+            .addQueryParameter("time", time.toString()).addQueryParameter("arriveBy", arriveBy.toString())
+            .addQueryParameter("numItineraries", "6").addQueryParameter("language", "he")
+            // The default of 15 minutes finds nothing for places far from a stop.
+            .addQueryParameter("maxPreTransitTime", "1800").addQueryParameter("maxPostTransitTime", "1800")
+            .addQueryParameter("maxDirectTime", "2700").build()
+        val response = http.newCall(Request.Builder().url(url).build()).await()
+        return withContext(Dispatchers.IO) {
+            response.use {
+                if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                try {
+                    parsePlan(it.body.string())
+                } catch (e: JSONException) {
+                    throw IOException("unexpected answer", e)
+                } catch (e: DateTimeException) {
+                    throw IOException("unexpected time", e)
+                }
+            }
+        }
+    }
+}
+
+private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+private fun JSONObject.time(key: String): Instant = OffsetDateTime.parse(getString(key)).toInstant()
+private fun JSONObject.name() = getString("name").replace("''", "\"")
+
+internal fun parsePlan(json: String): List<Itinerary> {
+    val answer = JSONObject(json)
+    return (answer.getJSONArray("itineraries").objects() + answer.optJSONArray("direct")?.objects().orEmpty()).mapNotNull { item ->
+        val legs = item.getJSONArray("legs").objects()
+        if (legs.isEmpty() || legs.any { it.has("routeId") && it.optBoolean("cancelled") }) null else Itinerary(legs.map(::parseLeg))
+    }
+}
+
+private fun parseLeg(leg: JSONObject): Leg {
+    val start = leg.time("startTime")
+    val end = leg.time("endTime")
+    val path = leg.optJSONObject("legGeometry")?.let { decodePolyline(it.getString("points"), it.optInt("precision", 6)) }.orEmpty()
+    if (!leg.has("routeId")) {
+        if (leg.getString("mode") != "WALK") throw JSONException("unknown way to travel")
+        // Marked as cancelled, a walk only means that no way was found for it.
+        val known = leg.has("distance") && !leg.optBoolean("cancelled")
+        return Leg.Walk(start, end, path, if (known) leg.getDouble("distance").toInt() else null)
+    }
+    fun stop(place: JSONObject, time: Instant) = RideStop(
+        place.optString("stopId").substringAfterLast('_').toIntOrNull(), place.name(), place.optString("stopCode"),
+        GeoPoint(place.getDouble("lat"), place.getDouble("lon")), time,
+    )
+    val mode = Mode.of(leg.getInt("routeType"))
+    val last = leg.optJSONObject("tripTo")?.name().orEmpty()
+    // The sign of a train is only its number, so its last station is shown instead.
+    val sign = if (mode == Mode.RAIL) "" else leg.optString("headsign").replace("''", "\"").replace("_", ", ")
+    return Leg.Ride(
+        start, end, path,
+        LineRef(leg.getString("routeId").substringAfterLast('_').toIntOrNull() ?: -1, leg.optString("routeShortName"), mode, leg.optString("agencyName"), sign.ifEmpty { last }),
+        leg.optJSONObject("tripFrom")?.time("scheduledDeparture") ?: start,
+        listOf(stop(leg.getJSONObject("from"), start)) +
+            leg.optJSONArray("intermediateStops")?.objects().orEmpty().map { stop(it, it.time("arrival")) } +
+            stop(leg.getJSONObject("to"), end),
+    )
+}
+
+/** Google's encoded polyline format. */
+internal fun decodePolyline(text: String, precision: Int): List<GeoPoint> {
+    var i = 0
+    fun next(): Long {
+        var result = 0L
+        var shift = 0
+        while (i < text.length) {
+            val b = text[i++].code - 63
+            result = result or ((b and 0x1f).toLong() shl shift)
+            shift += 5
+            if (b < 0x20) break
+        }
+        return if (result and 1L != 0L) (result shr 1).inv() else result shr 1
+    }
+    val scale = Math.pow(10.0, precision.toDouble())
+    var lat = 0L
+    var lon = 0L
+    val out = ArrayList<GeoPoint>()
+    while (i < text.length) {
+        lat += next()
+        lon += next()
+        out += GeoPoint(lat / scale, lon / scale)
+    }
+    return out
+}
+
+/**
+ * Leaves out trips that already left and trips that are worse than another in every way, then puts the best first:
+ * the earliest arrival, or the latest departure when there is a time to arrive by.
+ */
+fun arrangeItineraries(all: List<Itinerary>, arriveBy: Boolean, notBefore: Instant): List<Itinerary> {
+    fun Itinerary.cost() = listOf(-start.epochSecond, end.epochSecond, transfers.toLong(), walkMinutes.toLong())
+    val possible = all.filter { it.start >= notBefore }.distinctBy { i -> i.cost() to i.rides.map { it.line.routeId } }
+    val useful = possible.filter { a ->
+        possible.none { b -> b !== a && b.cost() != a.cost() && b.cost().zip(a.cost()).all { (x, y) -> x <= y } }
+    }
+    val order = if (arriveBy) compareByDescending<Itinerary> { it.start }.thenBy { it.end } else compareBy<Itinerary> { it.end }.thenByDescending { it.start }
+    return useful.sortedWith(order.thenBy { it.transfers }).take(6)
+}
+
+/** The arrival of this very trip among those at the stop where the ride begins. */
+fun Leg.Ride.arrivalIn(arrivals: List<Arrival>): Arrival? = arrivals.firstOrNull {
+    Duration.between(it.tripStart, tripStart).abs() < Duration.ofMinutes(1) &&
+        (it.line.routeId == line.routeId || line.number.isNotEmpty() && it.line.number == line.number && it.line.agency == line.agency)
+}
+
+/** True when a late vehicle would reach the transfer after the next one is planned to leave. */
+fun Itinerary.missesTransferAfter(ride: Leg.Ride, live: Arrival?): Boolean {
+    if (live == null || !live.isLive) return false
+    val next = rides.getOrNull(rides.indexOf(ride) + 1) ?: return false
+    val walk = legs.subList(legs.indexOf(ride) + 1, legs.indexOf(next)).sumOf { Duration.between(it.start, it.end).seconds }
+    return ride.end.plus(Duration.between(ride.start, live.time)).plusSeconds(walk) > next.start
+}
+
+/** When to leave for the first ride: earlier than planned if its vehicle is early, never later. */
+fun Itinerary.leaveAt(live: Arrival?): Instant {
+    val first = rides.firstOrNull() ?: return start
+    val early = if (live != null && live.isLive) Duration.between(first.start, live.time) else Duration.ZERO
+    return if (early.isNegative) start.plus(early) else start
+}

@@ -5,17 +5,22 @@ import androidx.lifecycle.viewModelScope
 import app.transitil.Services
 import app.transitil.data.ArrivalsWatcher
 import app.transitil.data.GeoPoint
+import app.transitil.data.Itinerary
+import app.transitil.data.Leg
 import app.transitil.data.Line
 import app.transitil.data.LineRef
+import app.transitil.data.Mode
 import app.transitil.data.Place
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableDb
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
+import app.transitil.data.arrangeItineraries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +29,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -57,6 +64,20 @@ data class SearchResults(
 ) {
     val isEmpty get() = lines.isEmpty() && stops.isEmpty() && places.isEmpty() && placesStatus == PlacesStatus.DONE
 }
+
+/** [from] is null for the current location, and [time] is null for now. */
+data class RouteRequest(val to: Place, val from: Place? = null, val time: Instant? = null, val arriveBy: Boolean = false)
+
+sealed interface RouteState {
+    data object NeedsPermission : RouteState
+    data object LocationOff : RouteState
+    data object Locating : RouteState
+    data object Loading : RouteState
+    data object Unavailable : RouteState
+    data class Found(val trips: List<Itinerary>, val askedAt: Instant) : RouteState
+}
+
+fun Stop.asPlace() = Place(name, city, point)
 
 /** What the map should show next. */
 sealed interface MapTarget {
@@ -179,12 +200,80 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private val lineStop = MutableStateFlow<Int?>(null)
     fun setLineStop(id: Int?) { lineStop.value = id }
     val lineArrivals: StateFlow<StopArrivals?> = lineStop
-        .flatMapLatest { id -> if (id == null) flowOf<StopArrivals?>(null) else arrivalsAt(id, true) }
+        .flatMapLatest { id -> if (id == null) flowOf<StopArrivals?>(null) else arrivalsAt(id, true).map { it?.copy(stopId = id) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
     suspend fun lineTimes(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> = withContext(Dispatchers.IO) {
         (timetable.value as? TimetableState.Ready)?.db?.timesOn(date, stopId, routes).orEmpty()
     }
+
+    // Route planning
+
+    val routeRequest = MutableStateFlow<RouteRequest?>(null)
+    val routeState = MutableStateFlow<RouteState>(RouteState.Loading)
+    val trip = MutableStateFlow<Itinerary?>(null)
+    private var planning: Job? = null
+
+    fun setRoute(request: RouteRequest) {
+        routeRequest.value = request
+        plan()
+    }
+
+    /** Asks once. The answer stays until the user asks for something else, so the list does not move under their finger. */
+    fun plan() {
+        val request = routeRequest.value ?: return
+        planning?.cancel()
+        planning = viewModelScope.launch {
+            routeState.value = RouteState.Loading
+            val from = request.from?.point ?: run {
+                refreshLocationSettings()
+                combine(locationSettings, location) { (allowed, on), point ->
+                    routeState.value = when {
+                        !allowed -> RouteState.NeedsPermission
+                        !on -> RouteState.LocationOff
+                        point == null -> RouteState.Locating
+                        else -> RouteState.Loading
+                    }
+                    point
+                }.filterNotNull().first()
+            }
+            val asked = Instant.now()
+            val time = request.time ?: asked
+            routeState.value = try {
+                val all = services.routes.plan(from, request.to.point, time, request.arriveBy)
+                val best = arrangeItineraries(all, request.arriveBy, maxOf(asked, if (request.arriveBy) asked else time).minusSeconds(60))
+                RouteState.Found(withOtherLines(best), asked)
+            } catch (e: IOException) {
+                RouteState.Unavailable
+            }
+        }
+    }
+
+    private suspend fun withOtherLines(found: List<Itinerary>): List<Itinerary> = withContext(Dispatchers.IO) {
+        val db = (timetable.value as? TimetableState.Ready)?.db ?: return@withContext found
+        found.map { trip ->
+            Itinerary(trip.legs.map { leg ->
+                if (leg !is Leg.Ride || leg.line.mode == Mode.RAIL || leg.from.id == null || leg.to.id == null) leg
+                else leg.copy(also = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(300), leg.start.plusSeconds(1200))
+                    .filter { it.number != leg.line.number }.take(3))
+            })
+        }
+    }
+
+    /** Stops where the rides on screen begin. Their arrivals tell whether those rides are on time. */
+    private val rideStops = MutableStateFlow(emptyList<Int>() to false)
+    fun watchRides(rides: List<Leg.Ride>, watchRoutes: Boolean) {
+        val soon = Instant.now().plusSeconds(90 * 60)
+        rideStops.value = rides.filter { it.start < soon }.mapNotNull { it.from.id }.distinct().take(3) to watchRoutes
+    }
+    val rideArrivals: StateFlow<Map<Int, StopArrivals>> = rideStops
+        .flatMapLatest { (ids, watchRoutes) ->
+            if (ids.isEmpty()) flowOf(emptyMap())
+            else combine(ids.map { arrivalsAt(it, watchRoutes) }) { list ->
+                ids.zip(list).mapNotNull { (id, a) -> a?.let { id to it } }.toMap()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
 
     val stopsGeoJson: StateFlow<String?> = timetable
         .mapLatest { (it as? TimetableState.Ready)?.db?.stopsGeoJson() }

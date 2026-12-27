@@ -41,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.transitil.data.Place
 import app.transitil.data.TimetableState
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.AppViewModel
@@ -50,8 +51,13 @@ import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
 import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
+import app.transitil.ui.RouteRequest
+import app.transitil.ui.RouteScreen
+import app.transitil.ui.RouteState
 import app.transitil.ui.SearchScreen
 import app.transitil.ui.TransitTheme
+import app.transitil.ui.TripScreen
+import app.transitil.ui.asPlace
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +84,9 @@ private const val HOME = "home"
 private const val MAP = "map"
 private const val SEARCH = "search"
 private const val ABOUT = "about"
+private const val ROUTE = "route"
+private const val TRIP = "trip"
+private const val PICK = "pick/{end}"
 
 @Composable
 fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
@@ -104,6 +113,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         // Opening the tab would restore the screen that was open above the map, such as this same line or search.
         if (!nav.popBackStack(MAP, false)) nav.openTab(MAP, restore = false)
     }
+
+    fun routeTo(place: Place) {
+        vm.setRoute(RouteRequest(place))
+        nav.navigate(ROUTE) { launchSingleTop = true }
+    }
+    val pointName = stringResource(R.string.map_point)
 
     Scaffold(
         bottomBar = {
@@ -148,6 +163,51 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                         }
                     },
                     onAbout = { nav.navigate(ABOUT) },
+                    onRoute = ::routeTo,
+                    onPoint = { vm.mapTarget.value = MapTarget.AtPlace(Place(pointName, "", it)) },
+                )
+            }
+            composable(ROUTE) {
+                val request by vm.routeRequest.collectAsStateWithLifecycle()
+                val state by vm.routeState.collectAsStateWithLifecycle()
+                val arrivals by vm.rideArrivals.collectAsStateWithLifecycle()
+                LaunchedEffect(state) { vm.watchRides((state as? RouteState.Found)?.trips.orEmpty().mapNotNull { it.rides.firstOrNull() }, false) }
+                // After Android closed the app in the background there is no request to show.
+                LaunchedEffect(request) { if (request == null) nav.popBackStack(HOME, false) }
+                RouteScreen(
+                    request ?: return@composable, state, arrivals, denied, padding,
+                    onBack = { nav.popBackStack() }, onChange = vm::setRoute,
+                    onPickFrom = { vm.setQuery(""); nav.navigate("pick/from") }, onPickTo = { vm.setQuery(""); nav.navigate("pick/to") },
+                    onTrip = { vm.trip.value = it; nav.navigate(TRIP) }, onRetry = vm::plan,
+                    onAskPermission = askPermission, onAppSettings = appSettings, onLocationSettings = locationSettings,
+                    onStopsNear = { request?.let { showOnMap(MapTarget.AtPlace(it.to)) } }, onAbout = { nav.navigate(ABOUT) },
+                )
+            }
+            composable(TRIP) {
+                val trip by vm.trip.collectAsStateWithLifecycle()
+                val request by vm.routeRequest.collectAsStateWithLifecycle()
+                val arrivals by vm.rideArrivals.collectAsStateWithLifecycle()
+                val me by vm.location.collectAsStateWithLifecycle()
+                LaunchedEffect(trip) { if (trip == null) nav.popBackStack(HOME, false) else vm.watchRides(trip!!.rides, true) }
+                TripScreen(
+                    trip ?: return@composable, request?.to?.name ?: stringResource(R.string.destination), arrivals, dark, me, padding,
+                    onBack = { nav.popBackStack() }, onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=${stop ?: -1}") },
+                    onRefresh = vm::refreshArrivals, onAbout = { nav.navigate(ABOUT) },
+                )
+            }
+            composable(PICK) { entry ->
+                val origin = entry.arguments?.getString("end") == "from"
+                val query by vm.queryText.collectAsStateWithLifecycle()
+                val results by vm.results.collectAsStateWithLifecycle()
+                vm.location.collectAsStateWithLifecycle()
+                fun choose(place: Place?) {
+                    vm.routeRequest.value?.let { vm.setRoute(if (origin) it.copy(from = place) else it.copy(to = place ?: it.to)) }
+                    nav.popBackStack()
+                }
+                SearchScreen(
+                    query, results, padding, vm::setQuery, onBack = { nav.popBackStack() }, onLine = {},
+                    onStop = { choose(it.asPlace()) }, onPlace = { choose(it) }, onRetry = vm::retryPlaces,
+                    picking = true, onMyLocation = if (origin) ({ choose(null) }) else null,
                 )
             }
             composable(SEARCH) {
@@ -159,7 +219,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     query, results, padding, vm::setQuery, onBack = { nav.popBackStack() },
                     onLine = { nav.navigate("line/${it.routeId}") },
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) },
-                    onPlace = { showOnMap(MapTarget.AtPlace(it)) },
+                    onPlace = ::routeTo,
                     onRetry = vm::retryPlaces,
                 )
             }

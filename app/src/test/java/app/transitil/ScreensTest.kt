@@ -4,17 +4,25 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import app.transitil.data.Arrival
 import app.transitil.data.ArrivalStatus
 import app.transitil.data.GeoPoint
+import app.transitil.data.Itinerary
+import app.transitil.data.Leg
 import app.transitil.data.LiveState
 import app.transitil.data.Place
 import app.transitil.data.StopArrivals
@@ -31,10 +39,14 @@ import app.transitil.ui.MapTarget
 import app.transitil.ui.NearbyState
 import app.transitil.ui.NearbyStop
 import app.transitil.ui.PlacesStatus
+import app.transitil.ui.RouteRequest
+import app.transitil.ui.RouteScreen
+import app.transitil.ui.RouteState
 import app.transitil.ui.SearchResults
 import app.transitil.ui.SearchScreen
 import app.transitil.ui.StopDetails
 import app.transitil.ui.TransitTheme
+import app.transitil.ui.TripScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -176,6 +188,77 @@ class ScreensTest {
         compose.onNodeWithText("01:10", substring = true).assertExists()
         compose.onNodeWithText("שבת").performClick()
         compose.onNodeWithText("אין נסיעות של הקו ביום הזה.").assertExists()
+    }
+
+    private fun trip(minutes: Long = 5) = plan(minutes).first()
+    private val place = Place("אלף 10", "דוגמה", here)
+
+    private fun ride(status: ArrivalStatus, delay: Int): Map<Int, StopArrivals> {
+        val first = trip().rides.first()
+        return mapOf(100 to StopArrivals(100, listOf(Arrival(first.line, first.start.plusSeconds(delay * 60L), status, first.tripStart, delay)), LiveState.OK, now.minusSeconds(12), now))
+    }
+
+    @Composable private fun Route(state: RouteState, request: RouteRequest = RouteRequest(place), arrivals: Map<Int, StopArrivals> = emptyMap(),
+        change: (RouteRequest) -> Unit = {}, open: (Itinerary) -> Unit = {}, retry: () -> Unit = {}, ask: () -> Unit = {}) =
+        RouteScreen(request, state, arrivals, false, none, {}, change, {}, {}, open, retry, ask, {}, {}, {}, {}, now)
+
+    @Test fun route() {
+        var opened: Itinerary? = null
+        val walk = Itinerary(listOf(trip().legs.first().let { (it as Leg.Walk).copy(end = it.start.plusSeconds(2400)) }))
+        show("route", dark = false) { Route(RouteState.Found(listOf(trip(), walk), now), arrivals = ride(ArrivalStatus.LATE, 4), open = { opened = it }) }
+        compose.onNodeWithText("מגיע ראשון", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("המיקום שלי").assertIsDisplayed()
+        compose.onNodeWithText("זמן אמת · מתעכב, איחור של 4 דק׳", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("כל הדרך ברגל", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("מגיע ראשון", substring = true).performClick()
+        assertEquals(trip(), opened)
+    }
+
+    @Test fun routeLargeText() = show("route-large", font = 2f) { Route(RouteState.Found(listOf(trip()), now)) }
+
+    @Test fun routeTomorrow() {
+        show("route-gap") { Route(RouteState.Found(listOf(trip(26 * 60)), now)) }
+        compose.onNodeWithText("אין נסיעה מוקדמת יותר", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun routeStates() {
+        var state by mutableStateOf<RouteState>(RouteState.NeedsPermission)
+        var asked = 0
+        var retried = 0
+        show("route-permission") { Route(state, ask = { asked++ }, retry = { retried++ }) }
+        compose.onNodeWithText("אישור גישה למיקום").performClick()
+        assertEquals(1, asked)
+        state = RouteState.Unavailable
+        compose.onNodeWithText("ניסיון נוסף").performClick()
+        assertEquals(1, retried)
+        state = RouteState.Found(emptyList(), now)
+        compose.onNodeWithText("לא נמצא מסלול", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun routeTimeAndSwap() {
+        var request by mutableStateOf(RouteRequest(place, Place("בית", "דוגמה", here)))
+        show("route-form") { Route(RouteState.Loading, request, change = { request = it }) }
+        compose.onNodeWithContentDescription("החלפה בין מוצא ליעד").performClick()
+        assertEquals("בית", request.to.name)
+        compose.onNodeWithText("יציאה עכשיו").performClick()
+        compose.onNodeWithText("הגעה עד שעה").performClick()
+        compose.onNodeWithText("רביעי").performClick()
+        compose.onNode(isDialog()).captureRoboImage("build/screens/route-time.png")
+        compose.onNodeWithText("אישור").performClick()
+        assertEquals(true, request.arriveBy)
+        assertEquals(at("2027-01-06T07:58"), request.time)
+        compose.onNodeWithText("הגעה עד: מחר", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun tripDetails() {
+        var line: Int? = null
+        show("trip", dark = false) { TripScreen(trip(), "אלף 10", ride(ArrivalStatus.LATE, 12), false, null, none, {}, { _, stop -> line = stop }, {}, {}, now) }
+        compose.onNodeWithText("לצאת ב-", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("האיחור עלול", substring = true).assertExists()
+        compose.onNodeWithText("הצגת התחנות").performScrollTo().performClick()
+        compose.onNodeWithText("בי\"ס אמצע", substring = true).assertExists()
+        compose.onAllNodesWithText("מסלול הקו ולוח זמנים")[0].performScrollTo().performClick()
+        assertEquals(100, line)
     }
 
     @Test fun about() = show("about") { AboutScreen(TimetableState.Ready(db), false, UpdateResult.UNAVAILABLE, none, {}, {}, {}) }

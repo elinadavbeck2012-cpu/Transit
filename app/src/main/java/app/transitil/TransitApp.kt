@@ -4,9 +4,11 @@ import android.app.Application
 import app.transitil.data.GinzburgRealtime
 import app.transitil.data.PlaceSearch
 import app.transitil.data.RealtimeSource
+import app.transitil.data.RoutePlanner
 import app.transitil.data.TimetableStore
 import app.transitil.data.TimetableUpdateWorker
 import app.transitil.data.TransitousPlaceSearch
+import app.transitil.data.TransitousRoutePlanner
 import app.transitil.location.AndroidLocationSource
 import app.transitil.location.LocationSource
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,7 @@ interface Services {
     val places: PlaceSearch
     val location: LocationSource
     val realtime: RealtimeSource
+    val routes: RoutePlanner
 }
 
 open class TransitApp : Application() {
@@ -50,6 +53,9 @@ open class TransitApp : Application() {
         return object : Services {
             override val timetable = TimetableStore(this@TransitApp, http, "$REPOSITORY/releases/download/timetable".toHttpUrl())
             override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
+            override val routes = TransitousRoutePlanner(
+                http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build(), "https://api.transitous.org/api/v5/plan".toHttpUrl(),
+            )
             override val location = AndroidLocationSource(this@TransitApp)
             // An answer that takes longer is of no use to someone at a stop.
             override val realtime = GinzburgRealtime(
