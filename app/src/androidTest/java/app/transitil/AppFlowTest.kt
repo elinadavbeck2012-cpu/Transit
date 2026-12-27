@@ -145,6 +145,18 @@ class AppFlowTest {
         // Any stop on the line leads back to the map.
         find(By.scrollable(true)).children.first { it.isClickable }.click()
         find(By.text("קווים שעוצרים כאן"))
+        shot("18-map-from-line", 10_000)
+        // Back into a line and out again: the map must still be drawn both times.
+        find(By.textStartsWith("לכיוון")).click()
+        find(By.textEndsWith("תחנות"))
+        shot("19-line-again", 10_000)
+        find(By.desc("חזרה")).click()
+        find(By.text("קווים שעוצרים כאן"))
+        shot("20-map-after-back", 8_000)
+        // A search that starts on the map ends on the map.
+        search("5200")
+        find(By.textContains("בנייני האומה")).click()
+        find(By.text("קווים שעוצרים כאן"))
         find(By.desc("סגירה")).click()
         assertTrue("the panel is still open", device.wait(Until.gone(By.text("קווים שעוצרים כאן")), wait))
 

@@ -100,7 +100,8 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
 
     fun showOnMap(target: MapTarget) {
         vm.mapTarget.value = target
-        nav.openTab(MAP)
+        // Opening the tab would restore the screen that was open above the map, such as this same line or search.
+        if (!nav.popBackStack(MAP, false)) nav.openTab(MAP, restore = false)
     }
 
     Scaffold(
@@ -178,8 +179,8 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     }
 }
 
-private fun NavHostController.openTab(route: String) = navigate(route) {
+private fun NavHostController.openTab(route: String, restore: Boolean = true) = navigate(route) {
     popUpTo(graph.findStartDestination().id) { saveState = true }
     launchSingleTop = true
-    restoreState = true
+    restoreState = restore
 }

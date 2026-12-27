@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -38,6 +39,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -135,7 +137,7 @@ fun TransitMap(
 
     val view = remember {
         MapLibre.getInstance(context)
-        MapView(context).apply {
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).foregroundLoadColor(background)).apply {
             onCreate(null)
             clearStaleGraphicsErrors()
         }
@@ -178,7 +180,8 @@ fun TransitMap(
             m.cameraPosition = if (at != null) CameraPosition.Builder().target(LatLng(at[0], at[1])).zoom(at[2]).build()
             else CameraPosition.Builder().target(LatLng(31.9, 34.95)).zoom(7.5).build()
             m.addOnCameraIdleListener {
-                m.cameraPosition.target?.let { saved = doubleArrayOf(it.latitude, it.longitude, m.cameraPosition.zoom) }
+                // Without a size yet, or after closing, the position is meaningless and would reopen as a black map.
+                if (view.width > 0 && !view.isDestroyed) m.cameraPosition.target?.let { saved = doubleArrayOf(it.latitude, it.longitude, m.cameraPosition.zoom) }
             }
             m.addOnMapClickListener { point ->
                 val p = m.projection.toScreenLocation(point)
@@ -243,11 +246,16 @@ fun TransitMap(
     LaunchedEffect(map, camera) {
         val m = map ?: return@LaunchedEffect
         if (camera == null || camera.points.isEmpty() || shownKey == camera.key.toString()) return@LaunchedEffect
-        shownKey = camera.key.toString()
         val spots = camera.points.map { LatLng(it.lat, it.lon) }
+        view.awaitSize()
+        shownKey = camera.key.toString()
         if (spots.distinct().size == 1) m.animateCamera(CameraUpdateFactory.newLatLngZoom(spots[0], camera.zoom))
-        else view.post { m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(spots).build(), 90)) }
+        else m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(spots).build(), 90))
     }
+}
+
+private suspend fun MapView.awaitSize() {
+    while (width == 0 || height == 0) withFrameNanos { }
 }
 
 /**
