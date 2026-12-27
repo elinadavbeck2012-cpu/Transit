@@ -13,7 +13,10 @@ import app.transitil.data.Line
 import app.transitil.data.LineRef
 import app.transitil.data.Mode
 import app.transitil.data.Place
+import app.transitil.data.PlaceIcon
+import app.transitil.data.RecentPlace
 import app.transitil.data.SavedLine
+import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
@@ -91,6 +94,12 @@ sealed interface MapTarget {
 
 /** [members] are the platforms when the stop is a station. */
 data class StopDetails(val stop: Stop, val lines: List<LineRef>, val members: Set<Int> = emptySet())
+
+/** A saved place while it is being edited. [id] is 0 for a new one. */
+data class PlaceDraft(val id: Int, val name: String, val icon: PlaceIcon, val address: Place?) {
+    val complete get() = name.isNotBlank() && address != null
+}
+fun SavedPlace.draft() = PlaceDraft(id, name, icon, Place(address, area, GeoPoint(lat, lon)))
 
 /** [details] is null when the stop is not in the timetable. */
 data class FavoriteStop(val saved: SavedStop, val details: StopDetails?)
@@ -229,8 +238,18 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private var planning: Job? = null
 
     fun setRoute(request: RouteRequest) {
+        if (request.to != routeRequest.value?.to) remember(request.to)
         routeRequest.value = request
         plan()
+    }
+
+    /** Saved places have their own button, and a point on the map has no name to recognise it by. */
+    private fun remember(to: Place) {
+        if (to.area.isEmpty() || places.value.any { it.asPlace() == to }) return
+        viewModelScope.launch(Dispatchers.IO) {
+            services.favorites.add(RecentPlace(to.name, to.area, to.point.lat, to.point.lon, System.currentTimeMillis()))
+            services.favorites.trimRecent()
+        }
     }
 
     /** Asks once. The answer stays until the user asks for something else, so the list does not move under their finger. */
@@ -332,7 +351,25 @@ class AppViewModel(private val services: Services) : ViewModel() {
         when (item) {
             is SavedStop -> services.favorites.add(item)
             is SavedLine -> services.favorites.add(item)
+            is SavedPlace -> services.favorites.add(item)
         }
+    }
+
+    val places: StateFlow<List<SavedPlace>> = services.favorites.places().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val recent: StateFlow<List<RecentPlace>> = services.favorites.recent().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    fun clearRecent() = viewModelScope.launch(Dispatchers.IO) { services.favorites.clearRecent() }
+
+    /** The place on the edit screen. */
+    val editing = MutableStateFlow<PlaceDraft?>(null)
+    fun savePlace() {
+        val draft = editing.value ?: return
+        val at = draft.address ?: return
+        val place = SavedPlace(draft.id, draft.name.trim(), draft.icon, at.name, at.area, at.point.lat, at.point.lon)
+        viewModelScope.launch(Dispatchers.IO) { services.favorites.add(place) }
+    }
+    fun removePlace(place: SavedPlace) = viewModelScope.launch(Dispatchers.IO) {
+        services.favorites.removePlace(place.id)
+        removed.value = place
     }
 
     /** Arrivals at the first favourites. More would come close to the limit of the live source. */

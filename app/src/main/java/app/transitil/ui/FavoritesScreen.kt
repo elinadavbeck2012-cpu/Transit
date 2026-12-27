@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,23 +22,35 @@ import androidx.compose.ui.unit.dp
 import app.transitil.R
 import app.transitil.data.GeoPoint
 import app.transitil.data.LineRef
+import app.transitil.data.Mode
+import app.transitil.data.Place
 import app.transitil.data.SavedLine
+import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
-import app.transitil.data.Mode
 
 @Composable
 fun FavoritesScreen(
     /** Null for the moment it takes to read them. */
     state: FavoritesState?, arrivals: Map<Int, StopArrivals>, padding: PaddingValues,
     onStop: (Stop) -> Unit, onLine: (LineRef) -> Unit, onSearch: () -> Unit,
+    places: List<SavedPlace> = emptyList(), onPlace: (Place) -> Unit = {}, onEditPlace: (SavedPlace) -> Unit = {}, onNewPlace: () -> Unit = {},
 ) {
     LazyColumn(
         Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item { Text(stringResource(R.string.favorites), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium) }
         if (state == null) return@LazyColumn
+        if (places.isNotEmpty()) item {
+            Section(stringResource(R.string.places)) {
+                places.forEachIndexed { i, place ->
+                    if (i > 0) Divider()
+                    SavedPlaceRow(place, { onPlace(place.asPlace()) }) { onEditPlace(place) }
+                }
+            }
+        }
+        item { TextButton(onNewPlace) { Text(stringResource(R.string.add_place)) } }
         if (state.stops.isEmpty() && state.lines.isEmpty()) item {
             MessageCard(stringResource(R.string.favorites_empty), stringResource(R.string.favorites_search), onAction = onSearch)
         }

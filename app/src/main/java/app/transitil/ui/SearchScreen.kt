@@ -18,6 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import app.transitil.R
 import app.transitil.data.LineRef
 import app.transitil.data.Place
+import app.transitil.data.RecentPlace
+import app.transitil.data.SavedPlace
 import app.transitil.data.Stop
 
 @Composable
@@ -58,6 +61,9 @@ fun SearchScreen(
     picking: Boolean = false,
     /** Offers the current location when not null. */
     onMyLocation: (() -> Unit)? = null,
+    saved: List<SavedPlace> = emptyList(),
+    recent: List<RecentPlace> = emptyList(),
+    onClearRecent: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -94,6 +100,15 @@ fun SearchScreen(
         ) {
             if (query.isBlank()) {
                 if (onMyLocation != null) item { Section(null) { PlaceRow(R.drawable.ic_locate, stringResource(R.string.my_place), "", onMyLocation) } }
+                if (saved.isNotEmpty()) item {
+                    Section(stringResource(R.string.places)) { saved.forEach { place -> SavedPlaceRow(place, { onPlace(place.asPlace()) }) } }
+                }
+                if (recent.isNotEmpty()) item {
+                    Section(stringResource(R.string.recent)) {
+                        recent.forEach { place -> PlaceRow(R.drawable.ic_recent, place.name, place.area) { onPlace(place.asPlace()) } }
+                        TextButton(onClearRecent) { Text(stringResource(R.string.clear_recent)) }
+                    }
+                }
                 if (!picking) item { Hint(stringResource(R.string.search_start) + "\n\n" + stringResource(R.string.search_map_tip)) }
                 return@LazyColumn
             }

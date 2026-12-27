@@ -1,10 +1,14 @@
 package app.transitil
 
 import app.transitil.data.GeoPoint
+import app.transitil.data.Mode
+import app.transitil.data.Place
+import app.transitil.data.PlaceIcon
+import app.transitil.data.RecentPlace
 import app.transitil.data.SavedLine
+import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
 import app.transitil.data.UserDb
-import app.transitil.data.Mode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -62,5 +66,31 @@ class FavoritesTest {
         assertEquals(stop, db.savedStop(-5, stop.code))
         assertNull(db.savedStop(-5, 999_999))
         assertNotNull(db.savedStop(stop.id, null))
+    }
+
+    @Test fun `places keep their id when edited and home comes first`() = runBlocking {
+        val user = UserDb.open(context)
+        val dao = user.favorites()
+        dao.add(SavedPlace(0, "בית ספר", PlaceIcon.SCHOOL, "אלף 1", "דוגמה", 32.0, 34.8))
+        dao.add(SavedPlace(0, "בית", PlaceIcon.HOME, "בית 2", "דוגמה", 32.1, 34.8))
+        assertEquals(listOf("בית", "בית ספר"), dao.places().first().map { it.name })
+        val school = dao.places().first().last()
+        dao.add(school.copy(name = "חוג"))
+        assertEquals(listOf("בית", "חוג"), dao.places().first().map { it.name })
+        assertEquals(Place("חוג", "אלף 1", GeoPoint(32.0, 34.8)), dao.places().first().last().asPlace())
+        dao.removePlace(school.id)
+        assertEquals(1, dao.places().first().size)
+        user.close()
+    }
+
+    @Test fun `only the last six destinations are kept`() = runBlocking {
+        val user = UserDb.open(context)
+        val dao = user.favorites()
+        (1..9L).forEach { dao.add(RecentPlace("יעד $it", "דוגמה", 32.0, 34.8, it)); dao.trimRecent() }
+        dao.add(RecentPlace("יעד 5", "דוגמה", 32.0, 34.8, 10))
+        assertEquals(listOf("יעד 5", "יעד 9", "יעד 8", "יעד 7", "יעד 6", "יעד 4"), dao.recent().first().map { it.name })
+        dao.clearRecent()
+        assertTrue(dao.recent().first().isEmpty())
+        user.close()
     }
 }

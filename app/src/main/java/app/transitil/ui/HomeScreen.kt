@@ -29,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import app.transitil.R
 import app.transitil.data.AppUpdateState
 import app.transitil.data.IsraelZone
+import app.transitil.data.Place
+import app.transitil.data.PlaceIcon
+import app.transitil.data.SavedPlace
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
@@ -52,6 +55,9 @@ fun HomeScreen(
     today: LocalDate = LocalDate.now(IsraelZone),
     appUpdate: AppUpdateState = AppUpdateState.None,
     onInstall: () -> Unit = {},
+    places: List<SavedPlace> = emptyList(),
+    onPlace: (Place) -> Unit = {},
+    onNewPlace: (PlaceIcon) -> Unit = {},
 ) {
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -65,6 +71,7 @@ fun HomeScreen(
             }
         }
         item { SearchButton(onSearch) }
+        item { PlaceButtons(places, onPlace, onNewPlace) }
         if (appUpdate != AppUpdateState.None) item { AppUpdateCard(appUpdate, onInstall) }
         when (timetable) {
             TimetableState.Loading -> item { MessageCard(stringResource(R.string.timetable_loading)) }

@@ -48,6 +48,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.transitil.data.Place
+import app.transitil.data.PlaceIcon
 import app.transitil.data.TimetableState
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.AppViewModel
@@ -59,6 +60,8 @@ import app.transitil.ui.LineState
 import app.transitil.ui.LocalStars
 import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
+import app.transitil.ui.PlaceDraft
+import app.transitil.ui.PlaceScreen
 import app.transitil.ui.RouteRequest
 import app.transitil.ui.RouteScreen
 import app.transitil.ui.RouteState
@@ -67,6 +70,8 @@ import app.transitil.ui.Stars
 import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
 import app.transitil.ui.asPlace
+import app.transitil.ui.draft
+import app.transitil.ui.label
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +101,7 @@ private const val SEARCH = "search"
 private const val ABOUT = "about"
 private const val ROUTE = "route"
 private const val TRIP = "trip"
+private const val PLACE = "place"
 private const val PICK = "pick/{end}"
 
 @Composable
@@ -133,6 +139,16 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         nav.navigate(ROUTE) { launchSingleTop = true }
     }
     val pointName = stringResource(R.string.map_point)
+    val places by vm.places.collectAsStateWithLifecycle()
+    val recent by vm.recent.collectAsStateWithLifecycle()
+    val iconNames = PlaceIcon.entries.associateWith { stringResource(it.label()) }
+
+    fun editPlace(draft: PlaceDraft) {
+        vm.editing.value = draft
+        nav.navigate(PLACE) { launchSingleTop = true }
+    }
+    fun newPlace(icon: PlaceIcon, address: Place? = null) =
+        editPlace(PlaceDraft(0, if (icon == PlaceIcon.STAR) "" else iconNames.getValue(icon), icon, address))
 
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val stars = favorites?.let { Stars(it.stopIds, it.lineKeys, vm::toggleStop, vm::toggleLine) }
@@ -169,6 +185,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
                     appUpdate = appUpdate, onInstall = vm::installApp,
+                    places = places, onPlace = ::routeTo, onNewPlace = { newPlace(it) },
                 )
             }
             composable(MAP) {
@@ -203,6 +220,18 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 FavoritesScreen(
                     favorites, arrivals, padding, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
                     onLine = { nav.navigate("line/${it.routeId}") }, onSearch = { nav.navigate(SEARCH) },
+                    places = places, onPlace = ::routeTo, onEditPlace = { editPlace(it.draft()) },
+                    onNewPlace = { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR) },
+                )
+            }
+            composable(PLACE) {
+                val draft by vm.editing.collectAsStateWithLifecycle()
+                LaunchedEffect(draft) { if (draft == null) nav.popBackStack(HOME, false) }
+                PlaceScreen(
+                    draft ?: return@composable, padding, onChange = { vm.editing.value = it },
+                    onAddress = { vm.setQuery(""); nav.navigate("pick/place") }, onBack = { nav.popBackStack() },
+                    onSave = { vm.savePlace(); nav.popBackStack() },
+                    onDelete = { places.firstOrNull { it.id == draft?.id }?.let(vm::removePlace); nav.popBackStack() },
                 )
             }
             composable(ROUTE) {
@@ -219,6 +248,8 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onTrip = { vm.trip.value = it; nav.navigate(TRIP) }, onRetry = vm::plan,
                     onAskPermission = askPermission, onAppSettings = appSettings, onLocationSettings = locationSettings,
                     onStopsNear = { request?.let { showOnMap(MapTarget.AtPlace(it.to)) } }, onAbout = { nav.navigate(ABOUT) },
+                    onSavePlace = request?.to?.takeIf { to -> places.none { it.lat == to.point.lat && it.lon == to.point.lon } }
+                        ?.let { to -> { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR, to) } },
                 )
             }
             composable(TRIP) {
@@ -234,12 +265,14 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 )
             }
             composable(PICK) { entry ->
-                val origin = entry.arguments?.getString("end") == "from"
+                val end = entry.arguments?.getString("end")
+                val origin = end == "from"
                 val query by vm.queryText.collectAsStateWithLifecycle()
                 val results by vm.results.collectAsStateWithLifecycle()
                 vm.location.collectAsStateWithLifecycle()
                 fun choose(place: Place?) {
-                    vm.routeRequest.value?.let { vm.setRoute(if (origin) it.copy(from = place) else it.copy(to = place ?: it.to)) }
+                    if (end == "place") vm.editing.value = vm.editing.value?.copy(address = place)
+                    else vm.routeRequest.value?.let { vm.setRoute(if (origin) it.copy(from = place) else it.copy(to = place ?: it.to)) }
                     nav.popBackStack()
                 }
                 CompositionLocalProvider(LocalStars provides null) {
@@ -247,6 +280,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                         query, results, padding, vm::setQuery, onBack = { nav.popBackStack() }, onLine = {},
                         onStop = { choose(it.asPlace()) }, onPlace = { choose(it) }, onRetry = vm::retryPlaces,
                         picking = true, onMyLocation = if (origin) ({ choose(null) }) else null,
+                        saved = if (end == "place") emptyList() else places, recent = recent, onClearRecent = { vm.clearRecent() },
                     )
                 }
             }
@@ -260,7 +294,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onLine = { nav.navigate("line/${it.routeId}") },
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) },
                     onPlace = ::routeTo,
-                    onRetry = vm::retryPlaces,
+                    onRetry = vm::retryPlaces, saved = places, recent = recent, onClearRecent = { vm.clearRecent() },
                 )
             }
             composable("line/{route}?stop={stop}", listOf(

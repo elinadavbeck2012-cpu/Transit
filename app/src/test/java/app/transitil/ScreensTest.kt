@@ -31,7 +31,10 @@ import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.LiveState
 import app.transitil.data.Place
+import app.transitil.data.PlaceIcon
+import app.transitil.data.RecentPlace
 import app.transitil.data.SavedLine
+import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
@@ -51,6 +54,8 @@ import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
 import app.transitil.ui.NearbyState
 import app.transitil.ui.NearbyStop
+import app.transitil.ui.PlaceDraft
+import app.transitil.ui.PlaceScreen
 import app.transitil.ui.PlacesStatus
 import app.transitil.ui.RouteRequest
 import app.transitil.ui.RouteScreen
@@ -61,6 +66,7 @@ import app.transitil.ui.Stars
 import app.transitil.ui.StopDetails
 import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
+import app.transitil.ui.draft
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -283,7 +289,7 @@ class ScreensTest {
         val release = (state as AppUpdateState.Available).release
         show("app-update") {
             HomeScreen(TimetableState.Ready(db), NearbyState.Found(nearby), emptyMap(), false, false, none, {}, {}, {}, {}, {}, {}, {},
-                LocalDate.of(2027, 1, 5), state) { installs++ }
+                LocalDate.of(2027, 1, 5), state, onInstall = { installs++ })
         }
         compose.onNodeWithText("עדכון האפליקציה").performClick()
         state = AppUpdateState.Downloading(release, 40)
@@ -341,5 +347,44 @@ class ScreensTest {
             }
         }
         compose.onNodeWithContentDescription("הסרה מהמועדפים: קו 5").assertExists()
+    }
+
+    private val saved = listOf(
+        SavedPlace(1, "בית", PlaceIcon.HOME, "אלף 10", "דוגמה", 32.0, 34.8), SavedPlace(2, "בית ספר", PlaceIcon.SCHOOL, "בית 3", "דוגמה", 32.1, 34.8),
+    )
+
+    @Test fun homeWithPlaces() {
+        var chosen: Place? = null
+        show("home-places", dark = false) {
+            HomeScreen(TimetableState.Ready(db), NearbyState.Found(nearby), emptyMap(), false, false, none, {}, {}, {}, {}, {}, {}, {},
+                LocalDate.of(2027, 1, 5), places = saved, onPlace = { chosen = it })
+        }
+        compose.onNodeWithText("בית ספר").performClick()
+        assertEquals(Place("בית ספר", "בית 3", GeoPoint(32.1, 34.8)), chosen)
+    }
+
+    @Test fun placeEditing() {
+        var draft by mutableStateOf(PlaceDraft(0, "בית", PlaceIcon.HOME, null))
+        var saves = 0
+        show("place-edit") { PlaceScreen(draft, none, { draft = it }, { draft = draft.copy(address = place) }, {}, { saves++ }, {}) }
+        compose.onNodeWithText("שמירה").performClick()
+        assertEquals("no address yet", 0, saves)
+        compose.onNodeWithText("בחירת כתובת").performClick()
+        compose.onNodeWithText("עבודה").performClick()
+        assertEquals("עבודה", draft.name)
+        compose.onNodeWithText("שמירה").performClick()
+        assertEquals(1, saves)
+    }
+
+    @Test fun placeEditingLarge() = show("place-edit-large", font = 2f) { PlaceScreen(saved[1].draft(), none, {}, {}, {}, {}, {}) }
+
+    @Test fun searchBeforeTyping() {
+        var cleared = 0
+        show("search-recent") {
+            SearchScreen("", SearchResults(), none, {}, {}, {}, {}, {}, {}, saved = saved,
+                recent = listOf(RecentPlace("אלף 7", "דוגמה", 32.0, 34.8, 1)), onClearRecent = { cleared++ })
+        }
+        compose.onNodeWithText("מחיקת היעדים האחרונים").performClick()
+        assertEquals(1, cleared)
     }
 }

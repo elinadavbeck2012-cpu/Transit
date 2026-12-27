@@ -84,6 +84,8 @@ fun RouteScreen(
     onBack: () -> Unit, onChange: (RouteRequest) -> Unit, onPickFrom: () -> Unit, onPickTo: () -> Unit, onTrip: (Itinerary) -> Unit,
     onRetry: () -> Unit, onAskPermission: () -> Unit, onAppSettings: () -> Unit, onLocationSettings: () -> Unit,
     onStopsNear: () -> Unit, onAbout: () -> Unit, now: Instant = Instant.now(),
+    /** Null when the destination is already saved. */
+    onSavePlace: (() -> Unit)? = null,
 ) {
     var choosingTime by rememberSaveable { mutableStateOf(false) }
     val today = now.atZone(IsraelZone).toLocalDate()
@@ -168,7 +170,10 @@ fun RouteScreen(
                 }
             }
         }
-        item { TextButton(onStopsNear) { Text(stringResource(R.string.stops_near_destination)) } }
+        item {
+            if (onSavePlace != null) TextButton(onSavePlace) { Text(stringResource(R.string.save_destination)) }
+            TextButton(onStopsNear) { Text(stringResource(R.string.stops_near_destination)) }
+        }
     }
     if (choosingTime) TimeDialog(request, now, { choosingTime = false }) { choosingTime = false; onChange(it) }
 }
