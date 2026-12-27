@@ -52,10 +52,25 @@ class AppFlowTest {
     }
 
     private fun find(selector: BySelector): UiObject2 {
-        val found = device.wait(Until.findObject(selector), wait)
-        if (found == null) shot("failed-" + System.currentTimeMillis())
+        val end = System.currentTimeMillis() + wait
+        var found = device.wait(Until.findObject(selector), 5_000)
+        while (found == null && System.currentTimeMillis() < end) {
+            readScreenAfresh()
+            found = device.wait(Until.findObject(selector), 5_000)
+        }
+        if (found == null) {
+            val name = "failed-" + System.currentTimeMillis()
+            shot(name)
+            device.dumpWindowHierarchy(File(dir, "$name.xml"))
+        }
         assertNotNull("not on screen: $selector", found)
         return found
+    }
+
+    /** The test tool keeps a copy of the screen, which can stay old after a list is replaced. Setting its options drops the copy. */
+    private fun readScreenAfresh() {
+        val tool = InstrumentationRegistry.getInstrumentation().uiAutomation
+        tool.serviceInfo = tool.serviceInfo
     }
 
     /** Arrivals keep changing, so what was found may be redrawn before the finger lands. A person would simply tap again. */
@@ -64,6 +79,7 @@ class AppFlowTest {
             try {
                 return find(selector).click()
             } catch (e: StaleObjectException) {
+                readScreenAfresh()
                 device.waitForIdle()
             }
         }
