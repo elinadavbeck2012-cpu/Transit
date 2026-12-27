@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +58,7 @@ fun MapScreen(
 ) {
     var locateTaps by rememberSaveable { mutableIntStateOf(0) }
     var offline by rememberSaveable { mutableStateOf(false) }
+    var attempt by rememberSaveable { mutableIntStateOf(0) }
     val stop = (target as? MapTarget.AtStop)?.let { t -> details?.takeIf { it.stop.id == t.stopId } }
     val place = (target as? MapTarget.AtPlace)?.place
     val camera = when {
@@ -69,7 +71,7 @@ fun MapScreen(
         Box(Modifier.weight(1f)) {
             TransitMap(
                 dark, stringResource(R.string.map_label), camera, Modifier.fillMaxSize(),
-                stopsGeoJson = stopsGeoJson, pin = place?.point ?: stop?.stop?.point, me = me, onStop = onStop, onLoadFailed = { offline = it },
+                stopsGeoJson = stopsGeoJson, pin = place?.point ?: stop?.stop?.point, me = me, attempt = attempt, onStop = onStop, onLoadFailed = { offline = it },
             )
             Column(
                 Modifier.padding(top = padding.calculateTopPadding()).padding(12.dp),
@@ -77,7 +79,10 @@ fun MapScreen(
             ) {
                 SearchButton(onSearch)
                 if (offline) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Text(stringResource(R.string.map_offline), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.map_offline), Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                        TextButton({ offline = false; attempt++ }) { Text(stringResource(R.string.retry)) }
+                    }
                 }
             }
             FloatingActionButton(

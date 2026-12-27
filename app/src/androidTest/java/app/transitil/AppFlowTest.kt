@@ -130,4 +130,46 @@ class AppFlowTest {
         shot("14-rotated")
         device.setOrientationNatural()
     }
+
+    @Test fun g_everyOtherButton() {
+        search("5200")
+        find(By.desc("ניקוי")).click()
+        find(By.textStartsWith("אפשר לכתוב כתובת"))
+        find(By.desc("חזרה")).click()
+        find(By.text("לאן נוסעים?"))
+
+        search("5200")
+        find(By.textContains("בנייני האומה")).click()
+        find(By.textStartsWith("לכיוון")).click()
+        find(By.textEndsWith("תחנות"))
+        // Any stop on the line leads back to the map.
+        find(By.scrollable(true)).children.first { it.isClickable }.click()
+        find(By.text("קווים שעוצרים כאן"))
+        find(By.desc("סגירה")).click()
+        assertTrue("the panel is still open", device.wait(Until.gone(By.text("קווים שעוצרים כאן")), wait))
+
+        find(By.textContains("OpenFreeMap")).click()
+        find(By.text("בדיקת עדכון")).click()
+        find(By.text(Pattern.compile("לוחות הזמנים עודכנו.*|יש לך את הלוחות.*|העדכון לא זמין.*")))
+        shot("15-update-check")
+        find(By.desc("חזרה")).click()
+        find(By.text("בית")).click()
+        find(By.text("לאן נוסעים?"))
+    }
+
+    @Test fun h_mapRetryAfterTheConnectionReturns() {
+        network(false)
+        val connected = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+        assumeFalse("this emulator cannot turn its network off", connected)
+        find(By.text("מפה")).click()
+        // The map may come from the phone's cache, and then there is nothing to retry.
+        val retry = device.wait(Until.findObject(By.text("ניסיון נוסף")), 20_000)
+        shot("16-map-offline")
+        network(true)
+        if (retry != null) {
+            retry.click()
+            assertTrue("the message stayed", device.wait(Until.gone(By.text("ניסיון נוסף")), wait))
+            shot("17-map-after-retry", 15_000)
+        }
+    }
 }

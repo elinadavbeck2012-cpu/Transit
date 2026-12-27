@@ -30,6 +30,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.transitil.R
 import app.transitil.data.GeoPoint
 import app.transitil.data.Mode
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -83,6 +85,7 @@ private const val PATH = "transit-path"
 private const val PATH_STOPS = "transit-path-stops"
 private const val PIN = "transit-pin"
 private const val ME = "transit-me"
+private const val STYLE_WAIT_MS = 12_000L
 private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
 /**
@@ -111,6 +114,7 @@ fun TransitMap(
     pathStops: List<GeoPoint> = emptyList(),
     pin: GeoPoint? = null,
     me: GeoPoint? = null,
+    attempt: Int = 0,
     onStop: (Int) -> Unit = {},
     onLoadFailed: (Boolean) -> Unit = {},
 ) {
@@ -195,7 +199,7 @@ fun TransitMap(
         }
     }
 
-    LaunchedEffect(map, dark) {
+    LaunchedEffect(map, dark, attempt) {
         val m = map ?: return@LaunchedEffect
         style = null
         fun ready(s: Style) {
@@ -206,7 +210,7 @@ fun TransitMap(
             style = s
         }
         var failed = false
-        val failure = MapView.OnDidFailLoadingMapListener {
+        fun giveUp() {
             // Without a connection the stops are still drawn, on an empty background.
             if (!failed && style == null) {
                 failed = true
@@ -214,10 +218,19 @@ fun TransitMap(
                 m.setStyle(Style.Builder().fromJson(blankStyle(background))) { ready(it) }
             }
         }
+        val failure = MapView.OnDidFailLoadingMapListener { giveUp() }
         view.addOnDidFailLoadingMapListener(failure)
-        m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/${if (dark) "dark" else "liberty"}")) {
-            currentOnFailed(false)
-            ready(it)
+        try {
+            m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/${if (dark) "dark" else "liberty"}")) {
+                currentOnFailed(false)
+                ready(it)
+            }
+            // A weak connection can hang without ever failing.
+            delay(STYLE_WAIT_MS)
+            giveUp()
+            awaitCancellation()
+        } finally {
+            view.removeOnDidFailLoadingMapListener(failure)
         }
     }
 
