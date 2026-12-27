@@ -8,6 +8,9 @@ import app.transitil.data.arrangeItineraries
 import app.transitil.data.mergeArrivals
 import app.transitil.data.parseLive
 import app.transitil.data.parsePlan
+import app.transitil.ui.toAlert
+import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -17,8 +20,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.io.File
-import java.time.LocalDate
 
 /** Runs over the Ministry timetable that goes into the APK. Skipped when it has not been built. */
 @RunWith(RobolectricTestRunner::class)
@@ -55,6 +56,15 @@ class RealTimetableTest {
             val stop = db.searchStops(big, null, 1).first()
             println("REAL ${stop.name} " + timed("upcoming $big") { db.upcoming(db.station(stop.id)!!.id, now) }.size)
         }
+        // The last trip of each line in the list must agree with the timetable page of that line.
+        val noon = db.info.validTo.minusDays(7).with(java.time.DayOfWeek.WEDNESDAY).atTime(12, 0).atZone(IsraelZone).toInstant()
+        val station = code.first().id
+        println("REAL whole evening " + timed("upcoming at noon") { db.upcoming(station, noon) }.size)
+        val evening = db.upcoming(station, noon.plusSeconds(10 * 3600))
+        val last = evening.filter { it.isLast }
+        println("REAL last trips " + last.take(8).map { it.line.number + " " + it.time.atZone(IsraelZone).toLocalTime() })
+        assertTrue(last.isNotEmpty())
+        last.forEach { l -> assertTrue(evening.none { it.canBoard && it.line.key == l.line.key && it.time > l.time && it.time < l.time.plusSeconds(3 * 3600) }) }
         // Answers of the live service, saved by hand as <stop number>.json.
         System.getenv("TRANSIT_LIVE_DIR")?.let(::File)?.listFiles { f -> f.name.matches(Regex("\\d+\\.json")) }?.forEach { file ->
             val at = java.time.LocalDateTime.parse(org.json.JSONObject(file.readText()).getString("response_time")).atZone(IsraelZone).toInstant()
@@ -70,6 +80,11 @@ class RealTimetableTest {
             val rides = all.flatMap { it.rides }.distinctBy { it.line.routeId to it.start }
             val known = rides.count { ride ->
                 db.departures(ride.from.id!!, ride.start.minusSeconds(60), ride.start.plusSeconds(60)).any { it.line.routeId == ride.line.routeId && it.tripStart == ride.tripStart }
+            }
+            all.filter { it.rides.isNotEmpty() }.forEach { t ->
+                val plan = app.transitil.alerts.AlertPlan(t.rides.map { with(it) { toAlert(1) } })
+                assertTrue(plan.rides.all { it.board.code != null && it.alight?.code != null && it.warnAt!!.time <= it.alight!!.time })
+                org.junit.Assert.assertEquals(plan, app.transitil.alerts.AlertPlan.parse(plan.toJson()).copy(rides = plan.rides))
             }
             println("REAL plan ${file.name}: ${all.size} trips, ${rides.size} rides, in timetable $known")
             arrangeItineraries(all, file.name.startsWith("b2") || file.name.startsWith("b3"), java.time.Instant.EPOCH).forEach { t ->
