@@ -1,0 +1,125 @@
+package app.transitil
+
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import org.junit.After
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.io.File
+import java.util.regex.Pattern
+
+/** Drives the real app, with the real timetable and network, the way a person would. */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class AppFlowTest {
+    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private val context = ApplicationProvider.getApplicationContext<TransitApp>()
+    private val dir = File(context.getExternalFilesDir(null), "screens").apply { mkdirs() }
+    private val wait = 60_000L
+
+    @Before fun launch() {
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        find(By.text("לאן נוסעים?"))
+    }
+
+    @After fun online() { network(true) }
+
+    private fun network(on: Boolean) {
+        val word = if (on) "enable" else "disable"
+        device.executeShellCommand("svc wifi $word")
+        device.executeShellCommand("svc data $word")
+        Thread.sleep(3_000)
+    }
+
+    private fun find(selector: BySelector): UiObject2 {
+        val found = device.wait(Until.findObject(selector), wait)
+        if (found == null) shot("failed-" + System.currentTimeMillis())
+        assertNotNull("not on screen: $selector", found)
+        return found
+    }
+
+    private fun shot(name: String, settle: Long = 1_500) {
+        Thread.sleep(settle)
+        assertTrue(device.takeScreenshot(File(dir, "$name.png")))
+    }
+
+    private fun search(text: String) {
+        find(By.text("כתובת, מקום, תחנה או קו")).click()
+        find(By.clazz("android.widget.EditText")).text = text
+    }
+
+    @Test fun a_locationIsOptionalAndCanBeGranted() {
+        shot("01-first-start")
+        find(By.text("אישור גישה למיקום")).click()
+        val allow = Pattern.compile(".*(permission_allow_button|permission_allow_foreground_only_button)")
+        val button = find(By.res(allow))
+        shot("02-permission")
+        button.click()
+        find(By.text("תחנות קרובות"))
+        shot("03-nearby")
+    }
+
+    @Test fun b_stopLineAndDirection() {
+        search("5200")
+        find(By.textContains("בנייני האומה")).click()
+        find(By.text("קווים שעוצרים כאן"))
+        shot("04-stop-on-map", 12_000)
+        find(By.textStartsWith("לכיוון")).click()
+        find(By.textEndsWith("תחנות"))
+        shot("05-line", 8_000)
+        find(By.desc("החלפת כיוון")).click()
+        shot("06-line-back", 4_000)
+    }
+
+    @Test fun c_addressShowsStopsAround() {
+        search("דיזנגוף 50")
+        find(By.text("כתובות ומקומות"))
+        shot("07-search-address")
+        find(By.textStartsWith("דיזנגוף 50")).click()
+        find(By.text("תחנות ליד המקום"))
+        shot("08-address-on-map", 12_000)
+    }
+
+    @Test fun d_mapOfTheCountry() {
+        find(By.text("מפה")).click()
+        shot("09-map", 12_000)
+        find(By.desc("המיקום שלי")).click()
+        shot("10-map-me", 8_000)
+    }
+
+    @Test fun e_worksWithoutInternet() {
+        network(false)
+        search("5200")
+        find(By.textContains("בנייני האומה")).click()
+        find(By.text("קווים שעוצרים כאן"))
+        shot("11-offline-map", 8_000)
+        device.pressBack()
+        search("הרצל רחובות")
+        find(By.textStartsWith("חיפוש כתובות לא זמין"))
+        shot("12-offline-search")
+    }
+
+    @Test fun f_aboutAndRotation() {
+        find(By.desc("מידע ומקורות")).click()
+        find(By.text("בדיקת עדכון"))
+        shot("13-about")
+        device.setOrientationLeft()
+        find(By.text("מידע ומקורות"))
+        shot("14-rotated")
+        device.setOrientationNatural()
+    }
+}

@@ -1,0 +1,57 @@
+package app.transitil
+
+import android.app.Application
+import app.transitil.data.PlaceSearch
+import app.transitil.data.TimetableStore
+import app.transitil.data.TimetableUpdateWorker
+import app.transitil.data.TransitousPlaceSearch
+import app.transitil.location.AndroidLocationSource
+import app.transitil.location.LocationSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/** Everything the screens need. Outside services sit behind interfaces so they can be replaced. */
+interface Services {
+    val timetable: TimetableStore
+    val places: PlaceSearch
+    val location: LocationSource
+}
+
+open class TransitApp : Application() {
+    lateinit var services: Services
+        protected set
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override fun onCreate() {
+        super.onCreate()
+        services = createServices()
+        scope.launch { services.timetable.start() }
+        scheduleWork()
+    }
+
+    protected open fun scheduleWork() = TimetableUpdateWorker.schedule(this)
+
+    protected open fun createServices(): Services {
+        val http = OkHttpClient.Builder()
+            .callTimeout(90, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            // Transitous asks every client to name itself and give a way to reach its authors.
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", "TransitIL/${BuildConfig.VERSION_NAME} (+$REPOSITORY)").build())
+            }.build()
+        return object : Services {
+            override val timetable = TimetableStore(this@TransitApp, http, "$REPOSITORY/releases/download/timetable".toHttpUrl())
+            override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
+            override val location = AndroidLocationSource(this@TransitApp)
+        }
+    }
+
+    companion object {
+        const val REPOSITORY = "https://github.com/elinadavbeck2012-cpu/Transit"
+    }
+}

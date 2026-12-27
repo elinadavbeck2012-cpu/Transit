@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+*.b64
+/app/src/main/assets/
+__pycache__/
+.kotlin/
+.idea/
+/screenshots/

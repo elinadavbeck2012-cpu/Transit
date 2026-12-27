@@ -1,0 +1,185 @@
+package app.transitil
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.transitil.data.TimetableState
+import app.transitil.ui.AboutScreen
+import app.transitil.ui.AppViewModel
+import app.transitil.ui.HomeScreen
+import app.transitil.ui.LineScreen
+import app.transitil.ui.LineState
+import app.transitil.ui.MapScreen
+import app.transitil.ui.MapTarget
+import app.transitil.ui.SearchScreen
+import app.transitil.ui.TransitTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val services = (application as TransitApp).services
+        setContent {
+            TransitTheme {
+                TransitRoot(viewModel(factory = viewModelFactory { initializer { AppViewModel(services) } }), ::open)
+            }
+        }
+    }
+
+    private fun open(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            // Nothing on this phone can show the page.
+        }
+    }
+}
+
+private const val HOME = "home"
+private const val MAP = "map"
+private const val SEARCH = "search"
+private const val ABOUT = "about"
+
+@Composable
+fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
+    val nav = rememberNavController()
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val dark = isSystemInDarkTheme()
+    val timetable by vm.timetable.collectAsStateWithLifecycle()
+    val updating by vm.updating.collectAsStateWithLifecycle()
+    var denied by rememberSaveable { mutableStateOf(false) }
+    val activity = androidx.activity.compose.LocalActivity.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        // After a second refusal Android no longer shows the dialog, so offer the settings page instead.
+        denied = granted.isNotEmpty() && granted.values.none { it } &&
+            activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION) == false
+        vm.refreshLocationSettings()
+    }
+    val askPermission = { permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+    val appSettings = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", BuildConfig.APPLICATION_ID, null))) }
+    val locationSettings = { open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshLocationSettings() }
+
+    fun showOnMap(target: MapTarget) {
+        vm.mapTarget.value = target
+        nav.openTab(MAP)
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (route == HOME || route == MAP) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                listOf(Triple(HOME, R.string.nav_home, R.drawable.ic_home), Triple(MAP, R.string.nav_map, R.drawable.ic_map)).forEach { (r, label, icon) ->
+                    NavigationBarItem(route == r, { nav.openTab(r) }, { Icon(painterResource(icon), null) }, label = { Text(stringResource(label)) })
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(nav, HOME) {
+            composable(HOME) {
+                val nearby by vm.nearby.collectAsStateWithLifecycle()
+                HomeScreen(
+                    timetable, nearby, updating, denied, padding,
+                    onSearch = { nav.navigate(SEARCH) }, onAbout = { nav.navigate(ABOUT) },
+                    onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
+                    onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
+                )
+            }
+            composable(MAP) {
+                val stops by vm.stopsGeoJson.collectAsStateWithLifecycle()
+                val target by vm.mapTarget.collectAsStateWithLifecycle()
+                val details by vm.stopDetails.collectAsStateWithLifecycle()
+                val nearPlace by vm.stopsNearPlace.collectAsStateWithLifecycle()
+                val me by vm.location.collectAsStateWithLifecycle()
+                val nearby by vm.nearby.collectAsStateWithLifecycle()
+                MapScreen(
+                    dark, stops, target, details, nearPlace, me, padding,
+                    onSearch = { nav.navigate(SEARCH) },
+                    onStop = { vm.mapTarget.value = MapTarget.AtStop(it) },
+                    onLine = { nav.navigate("line/${it.routeId}") },
+                    onClosePanel = { vm.mapTarget.value = null },
+                    onLocate = {
+                        when (nearby) {
+                            app.transitil.ui.NearbyState.NeedsPermission -> if (denied) appSettings() else askPermission()
+                            app.transitil.ui.NearbyState.LocationOff -> locationSettings()
+                            else -> Unit
+                        }
+                    },
+                    onAbout = { nav.navigate(ABOUT) },
+                )
+            }
+            composable(SEARCH) {
+                val query by vm.queryText.collectAsStateWithLifecycle()
+                val results by vm.results.collectAsStateWithLifecycle()
+                // Keeps the position fresh while searching, so that near results come first.
+                vm.location.collectAsStateWithLifecycle()
+                SearchScreen(
+                    query, results, padding, vm::setQuery, onBack = { nav.popBackStack() },
+                    onLine = { nav.navigate("line/${it.routeId}") },
+                    onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    onPlace = { showOnMap(MapTarget.AtPlace(it)) },
+                    onRetry = vm::retryPlaces,
+                )
+            }
+            composable("line/{route}", listOf(navArgument("route") { type = NavType.IntType })) { entry ->
+                val id = entry.arguments?.getInt("route") ?: 0
+                val state by produceState<LineState>(LineState.Loading, id, timetable) {
+                    value = when (timetable) {
+                        TimetableState.Loading -> LineState.Loading
+                        TimetableState.Missing -> LineState.Missing
+                        is TimetableState.Ready -> vm.line(id)?.let { LineState.Found(it) } ?: LineState.Missing
+                    }
+                }
+                val me by vm.location.collectAsStateWithLifecycle()
+                LineScreen(state, dark, me, padding, { nav.popBackStack() }, { showOnMap(MapTarget.AtStop(it.id)) }, { nav.navigate(ABOUT) })
+            }
+            composable(ABOUT) {
+                val result by vm.updateResult.collectAsStateWithLifecycle()
+                AboutScreen(timetable, updating, result, padding, { nav.popBackStack() }, vm::updateTimetable) { open(Intent(Intent.ACTION_VIEW, it.toUri())) }
+            }
+        }
+    }
+}
+
+private fun NavHostController.openTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}

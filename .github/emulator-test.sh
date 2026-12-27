@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs the on-device tests in an emulator and collects screenshots.
+# Usage: .github/emulator-test.sh <api level> [extra emulator flags]
+set -euo pipefail
+api=$1; shift
+sdk=$ANDROID_HOME
+image="system-images;android-$api;google_apis;x86_64"
+[ -e /dev/kvm ] && sudo chmod 666 /dev/kvm
+set +o pipefail
+yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools >/dev/null
+set -o pipefail
+echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n transit -k "$image" -d pixel_5
+"$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
+adb="$sdk/platform-tools/adb"
+timeout 900 "$adb" wait-for-device
+timeout 900 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
+"$adb" shell settings put global window_animation_scale 0
+"$adb" shell settings put global transition_animation_scale 0
+"$adb" shell settings put global animator_duration_scale 0
+# Tel Aviv Savidor station: a public place, not anyone's home.
+"$adb" emu geo fix 34.7981 32.0838
+"$adb" install -r app/build/outputs/apk/debug/app-debug.apk
+"$adb" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+mkdir -p screenshots
+"$adb" shell am instrument -w app.transitil.test/androidx.test.runner.AndroidJUnitRunner | tee screenshots/result.txt
+"$adb" pull /sdcard/Android/data/app.transitil/files/screens screenshots/ || true
+"$adb" logcat -d -b crash > screenshots/crash.txt || true
+"$adb" emu kill || true
+grep -q "^OK (" screenshots/result.txt

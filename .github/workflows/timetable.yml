@@ -1,0 +1,26 @@
+# Builds the timetable the app downloads. Runs after the Ministry's nightly export.
+name: Timetable
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: timetable
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: etl/fetch_and_build.sh out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view timetable >/dev/null 2>&1 || gh release create timetable --prerelease \
+            --target "$GITHUB_SHA" --title "לוחות זמנים" \
+            --notes "קובצי נתונים שהאפליקציה מורידה לבד. אין צורך להוריד אותם ידנית. מקור: משרד התחבורה."
+          # The manifest goes last, so that it never points at a file that is not there yet.
+          gh release upload timetable out/transit.db.z --clobber
+          gh release upload timetable out/manifest.json --clobber

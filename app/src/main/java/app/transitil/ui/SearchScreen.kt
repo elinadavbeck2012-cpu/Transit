@@ -1,0 +1,131 @@
+package app.transitil.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import app.transitil.R
+import app.transitil.data.LineRef
+import app.transitil.data.Place
+import app.transitil.data.Stop
+
+@Composable
+fun SearchScreen(
+    query: String,
+    results: SearchResults,
+    padding: PaddingValues,
+    onQuery: (String) -> Unit,
+    onBack: () -> Unit,
+    onLine: (LineRef) -> Unit,
+    onStop: (Stop) -> Unit,
+    onPlace: (Place) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The field keeps its own text: a value that travels through a flow can drop fast typing.
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
+            TextField(
+                field, { field = it; onQuery(it.text) },
+                Modifier.weight(1f).focusRequester(focus),
+                placeholder = { Text(stringResource(R.string.search_hint)) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                trailingIcon = {
+                    if (field.text.isNotEmpty()) IconButton({ field = TextFieldValue(""); onQuery("") }) {
+                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear))
+                    }
+                },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (query.isBlank()) {
+                item { Hint(stringResource(R.string.search_start)) }
+                return@LazyColumn
+            }
+            if (results.lines.isNotEmpty()) item {
+                Section(stringResource(R.string.search_lines)) { results.lines.forEach { LineRow(it, it.description) { onLine(it) } } }
+            }
+            if (results.stops.isNotEmpty()) item {
+                Section(stringResource(R.string.search_stops)) { results.stops.forEach { StopRow(it, { onStop(it) }) } }
+            }
+            when (results.placesStatus) {
+                PlacesStatus.LOADING -> item { Hint(stringResource(R.string.search_places_loading)) }
+                PlacesStatus.UNAVAILABLE -> item {
+                    MessageCard(stringResource(R.string.search_places_offline), stringResource(R.string.retry), onAction = onRetry)
+                }
+                else -> if (results.places.isNotEmpty()) item {
+                    Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(it) { onPlace(it) } } }
+                }
+            }
+            if (results.isEmpty) item { Hint(stringResource(R.string.search_empty)) }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, Modifier.padding(4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun PlaceRow(place: Place, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_pin), null, tint = MaterialTheme.colorScheme.primary)
+        Column {
+            Text(place.name, style = MaterialTheme.typography.titleMedium)
+            if (place.area.isNotEmpty()) Text(place.area, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

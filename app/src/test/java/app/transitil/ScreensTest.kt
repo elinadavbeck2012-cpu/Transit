@@ -1,0 +1,123 @@
+package app.transitil
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import app.transitil.data.GeoPoint
+import app.transitil.data.Place
+import app.transitil.data.TimetableState
+import app.transitil.data.UpdateResult
+import app.transitil.ui.AboutScreen
+import app.transitil.ui.HomeScreen
+import app.transitil.ui.LineScreen
+import app.transitil.ui.LineState
+import app.transitil.ui.LocalMapEnabled
+import app.transitil.ui.MapScreen
+import app.transitil.ui.MapTarget
+import app.transitil.ui.NearbyState
+import app.transitil.ui.NearbyStop
+import app.transitil.ui.PlacesStatus
+import app.transitil.ui.SearchResults
+import app.transitil.ui.SearchScreen
+import app.transitil.ui.StopDetails
+import app.transitil.ui.TransitTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+
+/** Screens over the invented mini timetable. Pictures go to app/build/screens and are not committed. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w400dp-h860dp-xhdpi")
+class ScreensTest {
+    @get:Rule val compose = createComposeRule()
+    private val db = miniDb()
+    private val here = GeoPoint(32.0, 34.8)
+    private val none = PaddingValues()
+    private val nearby = db.nearby(here, 6).map { NearbyStop(it, it.point.metersTo(here).toInt(), db.linesAt(it.id)) }
+
+    private fun show(name: String, dark: Boolean = true, font: Float = 1f, content: @Composable () -> Unit) {
+        compose.setContent {
+            CompositionLocalProvider(LocalMapEnabled provides false, LocalDensity provides Density(LocalDensity.current.density, font)) {
+                TransitTheme(dark) { Surface { content() } }
+            }
+        }
+        compose.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    @Composable private fun Home(state: NearbyState, timetable: TimetableState = TimetableState.Ready(db), blocked: Boolean = false,
+        today: LocalDate = LocalDate.of(2027, 1, 5), ask: () -> Unit = {}, download: () -> Unit = {}) =
+        HomeScreen(timetable, state, false, blocked, none, {}, {}, {}, ask, {}, {}, download, today)
+
+    @Test fun home() = show("home") { Home(NearbyState.Found(nearby)) }
+    @Test fun homeLight() = show("home-light", dark = false) { Home(NearbyState.Found(nearby)) }
+    @Test fun homeLargeText() = show("home-large", font = 2f) { Home(NearbyState.Found(nearby)) }
+
+    @Test fun homeWithoutPermission() {
+        var asked = 0
+        show("home-permission") { Home(NearbyState.NeedsPermission, ask = { asked++ }) }
+        compose.onNodeWithText("אישור גישה למיקום").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test fun homeWithoutTimetable() {
+        var downloads = 0
+        show("home-missing") { Home(NearbyState.Locating, TimetableState.Missing, download = { downloads++ }) }
+        compose.onNodeWithText("הורדה").performClick()
+        assertEquals(1, downloads)
+    }
+
+    @Test fun homeExpired() {
+        show("home-expired") { Home(NearbyState.LocationOff, today = LocalDate.of(2027, 3, 1)) }
+        compose.onNodeWithText("תוקף לוחות הזמנים פג", substring = true).assertIsDisplayed()
+    }
+
+    private fun results(status: PlacesStatus) = SearchResults(
+        "אלף", db.searchLines("5", here, 5), db.searchStops("אלף", here, 5),
+        if (status == PlacesStatus.DONE) listOf(Place("אלף 10", "דוגמה", here)) else emptyList(), status,
+    )
+
+    @Test fun search() = show("search") { SearchScreen("אלף", results(PlacesStatus.DONE), none, {}, {}, {}, {}, {}, {}) }
+
+    @Test fun searchOffline() {
+        var retries = 0
+        show("search-offline") { SearchScreen("אלף", results(PlacesStatus.UNAVAILABLE), none, {}, {}, {}, {}, {}, { retries++ }) }
+        compose.onNodeWithText("ניסיון נוסף").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test fun searchNothing() {
+        show("search-empty") { SearchScreen("קקק", SearchResults("קקק", placesStatus = PlacesStatus.DONE), none, {}, {}, {}, {}, {}, {}) }
+        compose.onNodeWithText("לא נמצאו תוצאות", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun stopPanel() = show("stop") {
+        MapScreen(true, null, MapTarget.AtStop(100), StopDetails(db.stop(100)!!, db.linesAt(100)), null, null, none, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun placePanel() = show("place", dark = false) {
+        MapScreen(false, null, MapTarget.AtPlace(Place("אלף 10", "דוגמה", here)), null, nearby, null, none, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun line() {
+        show("line") { LineScreen(LineState.Found(db.line(10)!!), true, null, none, {}, {}, {}) }
+        compose.onNodeWithText("לכיוון דוגמה, בית").assertIsDisplayed()
+        compose.onNodeWithText("אמצע", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun about() = show("about") { AboutScreen(TimetableState.Ready(db), false, UpdateResult.UNAVAILABLE, none, {}, {}, {}) }
+}
