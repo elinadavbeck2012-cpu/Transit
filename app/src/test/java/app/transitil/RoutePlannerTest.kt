@@ -10,6 +10,7 @@ import app.transitil.data.arrangeItineraries
 import app.transitil.data.arrivalIn
 import app.transitil.data.decodePolyline
 import app.transitil.data.leaveAt
+import app.transitil.data.minutesWith
 import app.transitil.data.missesTransferAfter
 import app.transitil.data.parsePlan
 import kotlinx.coroutines.test.runTest
@@ -126,6 +127,8 @@ class RoutePlannerTest {
         assertEquals(trip.start.minusSeconds(120), trip.leaveAt(live(-2)))
         assertEquals(trip.start, trip.leaveAt(live(5)))
         assertEquals(trip.start, trip.leaveAt(null))
+        assertEquals(trip.minutes + 2, trip.minutesWith(live(-2)))
+        assertEquals(trip.minutes, trip.minutesWith(live(5)))
     }
 
     @Test fun `other lines for the same ride come from the timetable`() {

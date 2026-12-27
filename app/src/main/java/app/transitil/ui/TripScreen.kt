@@ -36,6 +36,7 @@ import app.transitil.data.Leg
 import app.transitil.data.LineRef
 import app.transitil.data.StopArrivals
 import app.transitil.data.leaveAt
+import app.transitil.data.minutesWith
 import app.transitil.data.missesTransferAfter
 import java.time.Duration
 import java.time.Instant
@@ -52,10 +53,10 @@ fun TripScreen(
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
             Column(Modifier.weight(1f)) {
-                val leave = trip.leaveAt(trip.rides.firstOrNull()?.liveIn(arrivals)?.first)
-                Text(stringResource(R.string.leave_time, whenText(leave, today)), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                val live = trip.rides.firstOrNull()?.liveIn(arrivals)?.first
+                Text(stringResource(R.string.leave_time, whenText(trip.leaveAt(live), today)), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 Text(
-                    stringResource(R.string.arrive_at, whenText(trip.end, today)) + " · " + durationText(trip.minutes),
+                    stringResource(R.string.arrive_at, whenText(trip.end, today)) + " · " + durationText(trip.minutesWith(live)),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -179,6 +179,9 @@ fun Itinerary.missesTransferAfter(ride: Leg.Ride, live: Arrival?): Boolean {
     return ride.end.plus(Duration.between(ride.start, live.time)).plusSeconds(walk) > next.start
 }
 
+/** The whole way in minutes, counted from [leaveAt] so that it fits the times shown next to it. */
+fun Itinerary.minutesWith(live: Arrival?): Int = Duration.between(leaveAt(live), end).toMinutes().toInt()
+
 /** When to leave for the first ride: earlier than planned if its vehicle is early, never later. */
 fun Itinerary.leaveAt(live: Arrival?): Instant {
     val first = rides.firstOrNull() ?: return start

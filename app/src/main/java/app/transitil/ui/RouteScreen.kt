@@ -50,6 +50,7 @@ import app.transitil.data.Leg
 import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalIn
 import app.transitil.data.leaveAt
+import app.transitil.data.minutesWith
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -196,7 +197,7 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     whenText(trip.leaveAt(live?.first), today) + " – " + trip.end.clock(),
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 )
-                Text(durationText(trip.minutes), style = MaterialTheme.typography.titleMedium)
+                Text(durationText(trip.minutesWith(live?.first)), style = MaterialTheme.typography.titleMedium)
             }
             if (first == null) Text(stringResource(R.string.walk_only), style = MaterialTheme.typography.bodyLarge)
             else {

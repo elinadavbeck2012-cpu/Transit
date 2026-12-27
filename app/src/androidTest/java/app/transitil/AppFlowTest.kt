@@ -149,10 +149,14 @@ class AppFlowTest {
         tap(By.desc("חזרה"))
 
         tap(By.text("יציאה עכשיו"))
+        // The window moves while it opens, and a tap would miss.
+        find(By.text("הגעה עד שעה"))
+        shot("28-time-window", 3_000)
         tap(By.text("הגעה עד שעה"))
         // Tomorrow, because nobody can still leave for an arrival right now.
         val tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Jerusalem")).plusDays(1).dayOfWeek.value
         tap(By.text(listOf("שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון")[tomorrow - 1]))
+        shot("29-time-chosen")
         tap(By.text("אישור"))
         find(By.textStartsWith("הגעה עד:"))
         find(By.textContains("יוצא הכי מאוחר"))
