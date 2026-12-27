@@ -86,6 +86,20 @@ class AppFlowTest {
         find(selector).click()
     }
 
+    /** The screen may still be opening. */
+    private fun type(text: String) {
+        repeat(4) {
+            try {
+                find(By.clazz("android.widget.EditText")).text = text
+                return
+            } catch (e: StaleObjectException) {
+                readScreenAfresh()
+                device.waitForIdle()
+            }
+        }
+        throw AssertionError("cannot type: $text")
+    }
+
     private fun tapHighest(selector: BySelector) {
         repeat(5) {
             find(selector)
@@ -105,7 +119,7 @@ class AppFlowTest {
 
     private fun search(text: String) {
         tap(By.text("כתובת, מקום, תחנה או קו"))
-        find(By.clazz("android.widget.EditText")).text = text
+        type(text)
         // The list moves while the keyboard opens and results arrive, and a tap would miss.
         Thread.sleep(3_000)
         device.waitForIdle()
@@ -176,7 +190,7 @@ class AppFlowTest {
 
         // From a stop instead of the current location, and back again.
         tap(By.text("המיקום שלי"))
-        find(By.clazz("android.widget.EditText")).text = "5200"
+        type("5200")
         Thread.sleep(3_000)
         tap(By.textContains("בנייני האומה"))
         find(By.textContains("יוצא הכי מאוחר"))
@@ -320,7 +334,7 @@ class AppFlowTest {
         find(By.text("מקום שמור"))
         shot("31-new-place")
         tap(By.text("בחירת כתובת"))
-        find(By.clazz("android.widget.EditText")).text = "דיזנגוף 50"
+        type("דיזנגוף 50")
         Thread.sleep(4_000)
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         find(By.text("מקום שמור"))
