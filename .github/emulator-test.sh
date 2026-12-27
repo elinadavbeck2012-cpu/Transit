@@ -4,6 +4,9 @@
 set -euo pipefail
 api=$1; shift
 sdk=$ANDROID_HOME
+# The tools disagree on the default folder when XDG_CONFIG_HOME is set, as it is on GitHub.
+export ANDROID_AVD_HOME=$HOME/.android/avd
+mkdir -p "$ANDROID_AVD_HOME" screenshots
 image="system-images;android-$api;google_apis;x86_64"
 [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm
 set +o pipefail
@@ -11,9 +14,12 @@ yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tool
 set -o pipefail
 echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n transit -k "$image" -d pixel_5
 "$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
+emulator=$!
+sleep 10
+kill -0 $emulator || { cat /tmp/emulator.log; exit 1; }
 adb="$sdk/platform-tools/adb"
-timeout 900 "$adb" wait-for-device
-timeout 900 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
+timeout 300 "$adb" wait-for-device
+timeout 600 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
 "$adb" shell settings put global window_animation_scale 0
 "$adb" shell settings put global transition_animation_scale 0
 "$adb" shell settings put global animator_duration_scale 0
@@ -37,8 +43,10 @@ if [ -f release-1.apk ]; then
     sleep 15
     "$adb" exec-out screencap -p > "screenshots/release-$code.png"
     "$adb" shell uiautomator dump /sdcard/ui.xml >/dev/null
-    "$adb" shell cat /sdcard/ui.xml | grep -q "לאן נוסעים" || release_ok=0
-    "$adb" shell dumpsys package app.transitil | grep -q "versionCode=$code " || release_ok=0
+    "$adb" shell cat /sdcard/ui.xml > "screenshots/release-$code.xml"
+    "$adb" shell dumpsys package app.transitil > "screenshots/release-$code.txt"
+    grep -q "לאן נוסעים" "screenshots/release-$code.xml" || release_ok=0
+    grep -q "versionCode=$code " "screenshots/release-$code.txt" || release_ok=0
     "$adb" shell input keyevent KEYCODE_HOME
   done
   "$adb" logcat -d -b crash > screenshots/release-crash.txt
