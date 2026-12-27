@@ -14,9 +14,11 @@ yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tool
 set -o pipefail
 echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n transit -k "$image" -d pixel_5
 df -h "$HOME" | tail -1
-"$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
+# The older software renderer (swiftshader) draws no letters or icons on the map: maplibre-native issue 3648.
+"$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${GPU:-swangle}" -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
 emulator=$!
 sleep 10
+grep -E "gles_mode|Graphics Adapter" /tmp/emulator.log || true
 kill -0 $emulator || { cat /tmp/emulator.log; exit 1; }
 adb="$sdk/platform-tools/adb"
 timeout 300 "$adb" wait-for-device

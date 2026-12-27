@@ -2,6 +2,7 @@ package app.transitil.ui
 
 import android.graphics.Color
 import android.graphics.RectF
+import android.opengl.GLES20
 import android.view.Gravity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -130,7 +131,10 @@ fun TransitMap(
 
     val view = remember {
         MapLibre.getInstance(context)
-        MapView(context).apply { onCreate(null) }
+        MapView(context).apply {
+            onCreate(null)
+            clearStaleGraphicsErrors()
+        }
     }
     DisposableEffect(lifecycle, view) {
         var started = false
@@ -231,6 +235,19 @@ fun TransitMap(
         if (spots.distinct().size == 1) m.animateCamera(CameraUpdateFactory.newLatLngZoom(spots[0], camera.zoom))
         else view.post { m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(spots).build(), 90)) }
     }
+}
+
+/**
+ * MapLibre asks the graphics driver for a value that some devices do not have, and later mistakes the leftover error
+ * for a failure to load letters and icons, so none appear (maplibre-native issue 5114). Reading the error clears it.
+ */
+private fun MapView.clearStaleGraphicsErrors() {
+    val clear = Runnable { repeat(8) { if (GLES20.glGetError() == GLES20.GL_NO_ERROR) return@Runnable } }
+    var frames = 0
+    addOnDidFinishRenderingFrameListener(
+        MapView.OnDidFinishRenderingFrameListener { _, _, _ -> if (frames++ < 10) queueEvent(clear) },
+    )
+    addOnDidFinishLoadingStyleListener { queueEvent(clear) }
 }
 
 /** Place names in Hebrew where the map has them, otherwise the local name. Road shields stay as they are. */

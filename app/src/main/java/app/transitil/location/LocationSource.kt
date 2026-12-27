@@ -50,7 +50,9 @@ class AndroidLocationSource(private val context: Context) : LocationSource {
                 .filter { System.currentTimeMillis() - it.time < 120_000 }
                 .maxByOrNull { it.time }?.let { trySend(GeoPoint(it.latitude, it.longitude)) }
             val request = LocationRequestCompat.Builder(5_000)
-                .setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+                // "Balanced" skips the GPS, so a phone without network positioning would wait forever.
+                // The cost is small: this runs only while a screen that needs it is open.
+                .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
                 .setMinUpdateDistanceMeters(10f).build()
             providers.forEach {
                 LocationManagerCompat.requestLocationUpdates(manager, it, request, listener, context.mainLooper)

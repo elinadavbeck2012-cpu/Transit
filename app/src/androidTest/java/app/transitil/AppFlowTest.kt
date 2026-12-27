@@ -62,6 +62,9 @@ class AppFlowTest {
     private fun search(text: String) {
         find(By.text("כתובת, מקום, תחנה או קו")).click()
         find(By.clazz("android.widget.EditText")).text = text
+        // The list moves while the keyboard opens and results arrive, and a tap would miss.
+        Thread.sleep(3_000)
+        device.waitForIdle()
     }
 
     @Test fun a_locationIsOptionalAndCanBeGranted() {
