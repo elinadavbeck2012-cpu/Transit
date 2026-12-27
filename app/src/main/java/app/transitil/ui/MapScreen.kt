@@ -15,11 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -150,5 +151,6 @@ private fun Panel(title: String, subtitle: String, onClose: () -> Unit, onRoute:
 fun MapCredit(onClick: () -> Unit, modifier: Modifier = Modifier) = Text(
     "\u2066" + stringResource(R.string.map_credit) + "\u2069",
     modifier.background(MaterialTheme.colorScheme.background.copy(alpha = .8f)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
-    style = MaterialTheme.typography.labelSmall,
+    // Keeps its size with large text, so that it does not cover the map's buttons.
+    style = MaterialTheme.typography.labelSmall, fontSize = with(LocalDensity.current) { 12.dp.toSp() },
 )

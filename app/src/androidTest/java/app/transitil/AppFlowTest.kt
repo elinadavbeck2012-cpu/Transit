@@ -278,4 +278,158 @@ class AppFlowTest {
         shot("17-map-after-retry")
         assertTrue("the map did not load after the connection returned", loaded)
     }
+
+    @Test fun i_starsAndTheFavoritesTab() {
+        search("5200")
+        tap(By.textContains("בנייני האומה"))
+        find(By.text("הגעות"))
+        tap(By.descStartsWith("הוספה למועדפים: בנייני האומה"))
+        find(By.descStartsWith("הסרה מהמועדפים: בנייני האומה"))
+        tap(By.text("כל הקווים"))
+        tap(By.text("לכיוון קרית הממשלה"))
+        find(By.text("לוח זמנים"))
+        tap(By.descStartsWith("הוספה למועדפים: קו"))
+        find(By.descStartsWith("הסרה מהמועדפים: קו"))
+        tap(By.desc("חזרה"))
+        launch()
+        tap(By.text("מועדפים"))
+        find(By.textContains("בנייני האומה"))
+        shot("30-favorites", 6_000)
+        tap(By.descStartsWith("הסרה מהמועדפים: בנייני האומה"))
+        tap(By.text("ביטול ההסרה"))
+        find(By.textContains("בנייני האומה"))
+        tap(By.textContains("בנייני האומה"))
+        find(By.text("הגעות"))
+    }
+
+    @Test fun j_savedPlaceAndRecentDestinations() {
+        tap(By.text("הוספת בית"))
+        find(By.text("מקום שמור"))
+        shot("31-new-place")
+        tap(By.text("בחירת כתובת"))
+        find(By.clazz("android.widget.EditText")).text = "דיזנגוף 50"
+        Thread.sleep(4_000)
+        tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
+        find(By.text("מקום שמור"))
+        tap(By.text("שמירה"))
+        find(By.text("לאן נוסעים?"))
+        shot("32-home-with-place", 4_000)
+        // The word is also the name of the tab, which comes after it on the screen.
+        find(By.text("בית"))
+        device.findObjects(By.text("בית")).minBy { it.visibleBounds.top }.click()
+        find(By.text("המיקום שלי"))
+        find(By.textContains("מגיע ראשון"))
+        shot("33-route-home")
+        tap(By.desc("חזרה"))
+
+        // A route to an address that is not saved is remembered, until it is erased.
+        search("הרצל 10 רחובות")
+        tap(By.textStartsWith("הרצל 10").clazz("android.widget.TextView"))
+        find(By.text("המיקום שלי"))
+        tap(By.desc("חזרה"))
+        tap(By.desc("חזרה"))
+        tap(By.text("כתובת, מקום, תחנה או קו"))
+        find(By.text("יעדים אחרונים"))
+        device.pressBack() // Closes the keyboard.
+        shot("34-recent")
+        tap(By.text("מחיקת היעדים האחרונים"))
+        assertTrue("still remembered", device.wait(Until.gone(By.text("יעדים אחרונים")), wait))
+        tap(By.desc("חזרה"))
+
+        tap(By.text("מועדפים"))
+        tap(By.desc("עריכת בית"))
+        tap(By.text("מחיקת המקום"))
+        find(By.text("ביטול ההסרה"))
+        assertTrue("still saved", device.wait(Until.gone(By.desc("עריכת בית")), wait))
+    }
+
+    /** A real bus or train, a real wait, and a screen that is off. */
+    @Test fun k_alertWhileTheScreenIsOff() {
+        tap(By.desc("מידע ומקורות"))
+        tap(By.text("3 דק׳"))
+        shot("35-alert-settings")
+        tap(By.text("ניסיון"))
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val allow = find(By.res(Pattern.compile(".*permission_allow_button")))
+            shot("36-notification-permission")
+            allow.click()
+        }
+        device.openNotification()
+        find(By.text("כך נראית התראה"))
+        shot("37-alert-example")
+        device.pressBack()
+        tap(By.desc("חזרה"))
+
+        search("5200")
+        tap(By.textContains("בנייני האומה"))
+        find(By.textStartsWith("לכיוון"))
+        // The first one that is far enough away for the alert to come after the screen is off.
+        val minutes = Pattern.compile("(\\d+) דק׳")
+        fun candidate(): Pair<Int, UiObject2>? {
+            val bells = device.findObjects(By.descStartsWith("התראה לפני"))
+            return device.findObjects(By.text(minutes)).mapNotNull { pill ->
+                val m = minutes.matcher(pill.text).apply { matches() }.group(1)!!.toInt()
+                bells.firstOrNull { it.visibleBounds.contains(it.visibleBounds.centerX(), pill.visibleBounds.centerY()) }?.let { m to it }
+            }.filter { it.first >= 5 }.minByOrNull { it.first }
+        }
+        var chosen: Pair<Int, UiObject2>? = null
+        for (attempt in 1..12) {
+            try {
+                chosen = candidate()
+                if (chosen != null) {
+                    chosen.second.click()
+                    break
+                }
+            } catch (e: StaleObjectException) {
+                chosen = null
+            }
+            device.swipe(device.displayWidth / 2, device.displayHeight * 8 / 10, device.displayWidth / 2, device.displayHeight * 65 / 100, 30)
+            Thread.sleep(1_500)
+        }
+        assertNotNull("no arrival to wait for", chosen)
+        find(By.descStartsWith("ביטול ההתראה לפני"))
+        shot("38-bell-on")
+        fun notices() = device.executeShellCommand("dumpsys notification --noredact")
+        fun arrived() = notices().contains(Regex("מגיע (בעוד|עכשיו)"))
+        device.executeShellCommand("cmd notification cancel_all") // Not known to every version. The example has other words anyway.
+        assertTrue("came too early", !arrived())
+        device.sleep()
+        device.executeShellCommand("dumpsys battery unplug")
+        device.executeShellCommand("dumpsys deviceidle force-idle deep")
+        val end = System.currentTimeMillis() + (chosen!!.first + 12) * 60_000L
+        while (!arrived() && System.currentTimeMillis() < end) Thread.sleep(5_000)
+        val came = arrived()
+        val idle = device.executeShellCommand("dumpsys deviceidle get deep").trim()
+        val screenOn = device.isScreenOn
+        File(dir, "alert.txt").writeText("chosen ${chosen.first} min, came $came, screen on $screenOn, doze $idle\n" + notices().lines().filter { "android.t" in it && "app.transitil" !in it }.joinToString("\n"))
+        device.executeShellCommand("dumpsys deviceidle unforce")
+        device.executeShellCommand("dumpsys battery reset")
+        device.wakeUp()
+        device.executeShellCommand("wm dismiss-keyguard")
+        assertTrue("no alert", came)
+        device.openNotification()
+        shot("39-alert", 3_000)
+        device.pressBack()
+        launch()
+        // Either the vehicle has already come, or the alerts can still be turned off here.
+        device.findObject(By.text("ביטול ההתראות"))?.click()
+        assertTrue("still on", device.wait(Until.gone(By.text("ההתראות פעילות")), wait))
+    }
+
+    @Test fun l_alertsForATripFromHome() {
+        search("דיזנגוף 50")
+        tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
+        tap(By.textContains("מגיע ראשון"))
+        find(By.textStartsWith("הגעה ב-"))
+        // The fastest way may be to walk, and then there is nothing to alert about.
+        assumeFalse("a walk", device.wait(Until.findObject(By.text("הפעלת התראות למסלול")), 10_000) == null)
+        tap(By.text("הפעלת התראות למסלול"))
+        find(By.text("ביטול ההתראות"))
+        shot("40-trip-alerts")
+        launch()
+        find(By.text("ההתראות פעילות"))
+        shot("41-home-with-alert")
+        tap(By.text("ביטול ההתראות"))
+        assertTrue("still on", device.wait(Until.gone(By.text("ההתראות פעילות")), wait))
+    }
 }

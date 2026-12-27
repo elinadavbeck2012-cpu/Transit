@@ -53,6 +53,8 @@ if [ -f release-1.apk ]; then
   server=$!
   "$adb" install -r release-1.apk
   "$adb" shell appops set app.transitil REQUEST_INSTALL_PACKAGES allow
+  "$adb" shell pm grant app.transitil android.permission.ACCESS_COARSE_LOCATION
+  "$adb" shell pm grant app.transitil android.permission.ACCESS_FINE_LOCATION
   for code in 1 2; do
     "$adb" shell am start -W -n app.transitil/.MainActivity
     sleep 15
@@ -63,12 +65,21 @@ if [ -f release-1.apk ]; then
     grep -q "לאן נוסעים" "screenshots/release-$code.xml" || release_ok=0
     grep -q "versionCode=$code " "screenshots/release-$code.txt" || release_ok=0
     if [ "$code" = 1 ]; then
+      # A favourite of version 1 must still be there in version 2.
+      python3 .github/tap.py "$adb" "הוספה למועדפים.*" 60 || release_ok=0
       python3 .github/tap.py "$adb" "עדכון האפליקציה" 30 || release_ok=0
       sleep 5
       "$adb" exec-out screencap -p > screenshots/update-question.png
       python3 .github/tap.py "$adb" "(?i)install|update" 60 || release_ok=0
       timeout 90 bash -c "until '$adb' shell dumpsys package app.transitil | grep -q 'versionCode=2 '; do sleep 2; done" || release_ok=0
       "$adb" exec-out screencap -p > screenshots/update-done.png
+    fi
+    if [ "$code" = 2 ]; then
+      python3 .github/tap.py "$adb" "מועדפים" 30 || release_ok=0
+      sleep 3
+      "$adb" exec-out screencap -p > screenshots/update-favorites.png
+      "$adb" shell uiautomator dump /sdcard/ui.xml >/dev/null
+      "$adb" shell cat /sdcard/ui.xml | grep -q "הסרה מהמועדפים" || { echo "favourite lost in the update" | tee -a screenshots/result.txt; release_ok=0; }
     fi
     "$adb" shell input keyevent KEYCODE_HOME
   done
