@@ -36,6 +36,8 @@ sealed interface Leg {
         val stops: List<RideStop>,
         /** Other lines that make the same ride at about the same time. */
         val also: List<LineRef> = emptyList(),
+        /** Nothing later to take instead, according to the timetable. */
+        val isLast: Boolean = false,
     ) : Leg {
         val from get() = stops.first()
         val to get() = stops.last()

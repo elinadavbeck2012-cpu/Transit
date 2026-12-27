@@ -93,16 +93,17 @@ fun TimePill(arrival: Arrival, now: Instant, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ArrivalRow(arrival: Arrival, now: Instant, onClick: () -> Unit) {
+fun ArrivalRow(arrival: Arrival, now: Instant, stopId: Int, onClick: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).semantics(mergeDescendants = true) {}
-            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.weight(1f).clickable(onClick = onClick).semantics(mergeDescendants = true) {}
+            .heightIn(min = 56.dp).padding(start = 16.dp, end = if (LocalAlerts.current == null) 16.dp else 0.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LineBadge(arrival.line.number, arrival.line.mode)
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.towards, arrival.line.description), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(statusText(arrival), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (arrival.isLast) LastText()
             if (arrival.platform.isNotEmpty()) Text(
                 stringResource(R.string.platform, isolate(arrival.platform)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -121,7 +122,11 @@ fun ArrivalRow(arrival: Arrival, now: Instant, onClick: () -> Unit) {
             }
         }
     }
+    ArrivalBell(arrival, stopId)
 }
+
+@Composable
+fun LastText() = Text(stringResource(R.string.last_today), style = MaterialTheme.typography.titleSmall)
 
 /** The short form shown under a nearby stop. */
 @Composable
@@ -167,7 +172,7 @@ fun ArrivalList(state: StopArrivals?, onRefresh: () -> Unit, onArrival: (Arrival
     if (state == null) return
     LiveNote(state, Modifier.padding(start = 16.dp, end = 8.dp), onRefresh)
     if (state.arrivals.isEmpty()) Text(stringResource(R.string.no_arrivals), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
-    state.arrivals.take(MAX_ARRIVALS).forEach { ArrivalRow(it, state.now) { onArrival(it) } }
+    state.arrivals.take(MAX_ARRIVALS).forEach { ArrivalRow(it, state.now, state.stopId) { onArrival(it) } }
 }
 
 private const val MAX_ARRIVALS = 30

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
@@ -47,16 +49,20 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.transitil.alerts.AlertNotices
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
 import app.transitil.data.TimetableState
+import app.transitil.data.restDay
 import app.transitil.ui.AboutScreen
+import app.transitil.ui.AlertButtons
 import app.transitil.ui.AppViewModel
 import app.transitil.ui.Boarding
 import app.transitil.ui.FavoritesScreen
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
+import app.transitil.ui.LocalAlerts
 import app.transitil.ui.LocalStars
 import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
@@ -71,7 +77,10 @@ import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
 import app.transitil.ui.asPlace
 import app.transitil.ui.draft
+import app.transitil.ui.isFor
 import app.transitil.ui.label
+import java.time.Instant
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,6 +135,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.refreshLocationSettings()
         vm.checkApp(false)
+        vm.resumeAlerts()
     }
 
     fun showOnMap(target: MapTarget) {
@@ -162,7 +172,42 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         vm.removed.value = null
     }
 
-    CompositionLocalProvider(LocalStars provides stars) { Scaffold(
+    val alert by vm.alert.collectAsStateWithLifecycle()
+    val alertSettings by vm.alertSettings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val alertsBlocked = stringResource(R.string.alerts_blocked)
+    val settingsText = stringResource(R.string.open_settings)
+    val alertSet = stringResource(R.string.alert_set)
+    var wanted by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun startAlert(start: () -> Unit) {
+        val allowed = vm.alertsAllowed()
+        if (allowed) start()
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            if (allowed) snackbar.showSnackbar(alertSet)
+            else if (snackbar.showSnackbar(alertsBlocked, settingsText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID))
+            }
+        }
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        wanted?.let(::startAlert)
+        wanted = null
+    }
+    /** Asks for the permission the first time an alert is wanted, and not before. */
+    fun askThenStart(start: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && !vm.alertsAllowed()) {
+            wanted = start
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else startAlert(start)
+    }
+    val bells = AlertButtons(
+        alert,
+        onArrival = { arrival, stop -> if (alert.isFor(arrival, stop)) vm.stopAlerts() else askThenStart { vm.alertFor(arrival, stop) } },
+        onTrip = { trip -> if (alert.isFor(trip)) vm.stopAlerts() else askThenStart { vm.alertFor(trip) } },
+    )
+
+    CompositionLocalProvider(LocalStars provides stars, LocalAlerts provides bells) { Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (route == HOME || route == MAP || route == FAVORITES) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -186,6 +231,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
                     appUpdate = appUpdate, onInstall = vm::installApp,
                     places = places, onPlace = ::routeTo, onNewPlace = { newPlace(it) },
+                    alert = alert, onStopAlert = vm::stopAlerts, restDay = restDay(Instant.now()),
                 )
             }
             composable(MAP) {
@@ -327,7 +373,14 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 AboutScreen(
                     timetable, updating, result, appUpdate, appCheck, appChecking, padding, { nav.popBackStack() }, vm::updateTimetable,
                     onCheckApp = { vm.checkApp(true) }, onInstall = vm::installApp,
-                ) { open(Intent(Intent.ACTION_VIEW, it.toUri())) }
+                    onLink = { open(Intent(Intent.ACTION_VIEW, it.toUri())) },
+                    alerts = alertSettings, onAlerts = vm::changeAlerts, onTryAlert = { askThenStart(vm::tryAlert) },
+                    onAlertSound = {
+                        vm.alertsAllowed() // Makes sure that the page below exists.
+                        open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, AlertNotices.ALERTS))
+                    },
+                )
             }
         }
     } }

@@ -54,7 +54,13 @@ fun TripScreen(
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
             Column(Modifier.weight(1f)) {
                 val live = trip.rides.firstOrNull()?.liveIn(arrivals)?.first
-                Text(stringResource(R.string.leave_time, whenText(trip.leaveAt(live), today)), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                val leave = trip.leaveAt(live)
+                val left = Duration.between(now, leave).seconds
+                Text(when {
+                    left < -60 -> stringResource(R.string.leave_passed, whenText(leave, today))
+                    left <= 60 -> stringResource(R.string.leave_right_now)
+                    else -> stringResource(R.string.leave_time, whenText(leave, today))
+                }, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 Text(
                     stringResource(R.string.arrive_at, whenText(trip.end, today)) + " · " + durationText(trip.minutesWith(live)),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -69,6 +75,7 @@ fun TripScreen(
             MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { TripAlertButton(trip, now) }
             itemsIndexed(trip.legs) { i, leg ->
                 when (leg) {
                     is Leg.Walk -> Walk(leg, (trip.legs.getOrNull(i + 1) as? Leg.Ride)?.from?.name ?: destination)
@@ -108,6 +115,7 @@ private fun Ride(trip: Itinerary, ride: Leg.Ride, arrivals: Map<Int, StopArrival
             if (live != null) NextArrival(live.first, live.second)
             arrivals[ride.from.id]?.let { LiveNote(it, onRefresh = onRefresh) }
             if (trip.missesTransferAfter(ride, live?.first)) Text(stringResource(R.string.may_miss), style = MaterialTheme.typography.titleSmall)
+            if (ride.isLast) LastText()
             TimeRow(stringResource(R.string.get_on, ride.from.name), ride.from.code, ride.start)
             val minutes = Duration.between(ride.start, ride.end).toMinutes().toInt()
             val count = ride.stops.size - 1

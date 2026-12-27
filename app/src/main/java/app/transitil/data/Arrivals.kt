@@ -14,6 +14,8 @@ data class Departure(
     val platform: String,
     /** False where the trip only lets people off, as at its last stop. */
     val canBoard: Boolean = true,
+    /** No later trip of this line leaves here before the next morning. */
+    val isLast: Boolean = false,
 )
 
 enum class ArrivalStatus { ON_TIME, LATE, OFF_ROUTE, SCHEDULED }
@@ -28,6 +30,7 @@ data class Arrival(
     val platform: String = "",
     val vehicle: LiveVehicle? = null,
     val shapeId: Int? = null,
+    val isLast: Boolean = false,
 ) {
     val isLive get() = status != ArrivalStatus.SCHEDULED
 }
@@ -70,10 +73,10 @@ fun mergeArrivals(
                 else -> ArrivalStatus.ON_TIME
             },
             tripStart = vehicle.tripStart, delayMinutes = delay, platform = match?.platform.orEmpty(),
-            vehicle = vehicle.takeIf { hasLeft }, shapeId = match?.shapeId,
+            vehicle = vehicle.takeIf { hasLeft }, shapeId = match?.shapeId, isLast = match?.isLast == true,
         )
     }
-    left.filter { it.canBoard }.mapTo(out) { Arrival(it.line, it.time, ArrivalStatus.SCHEDULED, it.tripStart, platform = it.platform, shapeId = it.shapeId) }
+    left.filter { it.canBoard }.mapTo(out) { Arrival(it.line, it.time, ArrivalStatus.SCHEDULED, it.tripStart, platform = it.platform, shapeId = it.shapeId, isLast = it.isLast) }
     return out.filter { it.time >= now.minusSeconds(30) }.sortedBy { it.time }
 }
 

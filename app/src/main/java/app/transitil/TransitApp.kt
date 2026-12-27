@@ -1,6 +1,8 @@
 package app.transitil
 
 import android.app.Application
+import app.transitil.alerts.Alerts
+import app.transitil.alerts.PhoneAlerts
 import app.transitil.data.AppUpdates
 import app.transitil.data.Favorites
 import app.transitil.data.GinzburgRealtime
@@ -31,6 +33,7 @@ interface Services {
     val routes: RoutePlanner
     val updates: AppUpdates
     val favorites: Favorites
+    val alerts: Alerts
 }
 
 open class TransitApp : Application() {
@@ -66,6 +69,7 @@ open class TransitApp : Application() {
                 this@TransitApp, http.newBuilder().callTimeout(15, TimeUnit.MINUTES).build(), BuildConfig.UPDATES_URL.toHttpUrl(), BuildConfig.VERSION_CODE,
             )
             override val favorites = UserDb.open(this@TransitApp).favorites()
+            override val alerts = PhoneAlerts(this@TransitApp)
             override val location = AndroidLocationSource(this@TransitApp)
             // An answer that takes longer is of no use to someone at a stop.
             override val realtime = GinzburgRealtime(

@@ -51,6 +51,7 @@ import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalIn
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
+import app.transitil.data.restDay
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -127,6 +128,7 @@ fun RouteScreen(
                 TextButton(onRetry) { Text(stringResource(R.string.refresh)) }
             }
         }
+        restDay(request.time ?: now)?.let { item { RestDayCard(it) } }
         when (state) {
             RouteState.NeedsPermission -> item {
                 MessageCard(
@@ -227,6 +229,11 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(stringResource(R.string.board_at, first.from.name, first.start.clock()), style = MaterialTheme.typography.bodyMedium)
+                val last = trip.rides.firstOrNull { it.isLast }
+                if (last != null) Text(
+                    if (last.line.number.isEmpty()) stringResource(R.string.last_train_today) else stringResource(R.string.last_line_today, isolate(last.line.number)),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 if (live != null) NextArrival(live.first, live.second)
                 else Text(stringResource(R.string.by_timetable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

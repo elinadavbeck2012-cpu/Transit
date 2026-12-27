@@ -27,10 +27,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.transitil.R
+import app.transitil.alerts.AlertPlan
 import app.transitil.data.AppUpdateState
 import app.transitil.data.IsraelZone
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
+import app.transitil.data.RestDay
 import app.transitil.data.SavedPlace
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
@@ -58,6 +60,9 @@ fun HomeScreen(
     places: List<SavedPlace> = emptyList(),
     onPlace: (Place) -> Unit = {},
     onNewPlace: (PlaceIcon) -> Unit = {},
+    alert: AlertPlan? = null,
+    onStopAlert: () -> Unit = {},
+    restDay: RestDay? = null,
 ) {
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -72,6 +77,8 @@ fun HomeScreen(
         }
         item { SearchButton(onSearch) }
         item { PlaceButtons(places, onPlace, onNewPlace) }
+        if (alert != null) item { ActiveAlertCard(alert, onStopAlert) }
+        if (restDay != null) item { RestDayCard(restDay) }
         if (appUpdate != AppUpdateState.None) item { AppUpdateCard(appUpdate, onInstall) }
         when (timetable) {
             TimetableState.Loading -> item { MessageCard(stringResource(R.string.timetable_loading)) }

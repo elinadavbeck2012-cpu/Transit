@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import app.transitil.BuildConfig
 import app.transitil.R
 import app.transitil.TransitApp
+import app.transitil.alerts.AlertSettings
 import app.transitil.data.AppCheck
 import app.transitil.data.AppUpdateState
 import app.transitil.data.IsraelZone
@@ -42,6 +43,7 @@ fun AboutScreen(
     timetable: TimetableState, updating: Boolean, result: UpdateResult?,
     appUpdate: AppUpdateState, appCheck: AppCheck?, appChecking: Boolean, padding: PaddingValues,
     onBack: () -> Unit, onUpdate: () -> Unit, onCheckApp: () -> Unit, onInstall: () -> Unit, onLink: (String) -> Unit,
+    alerts: AlertSettings = AlertSettings(), onAlerts: (AlertSettings) -> Unit = {}, onAlertSound: () -> Unit = {}, onTryAlert: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -49,6 +51,7 @@ fun AboutScreen(
             Text(stringResource(R.string.about), Modifier.padding(horizontal = 8.dp).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            AlertSettingsSection(alerts, onAlerts, onAlertSound, onTryAlert)
             Section(stringResource(R.string.about_timetable)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val info = (timetable as? TimetableState.Ready)?.db?.info

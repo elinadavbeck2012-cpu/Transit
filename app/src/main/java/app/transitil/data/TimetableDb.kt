@@ -14,6 +14,13 @@ val IsraelZone: ZoneId = ZoneId.of("Asia/Jerusalem")
 /** GTFS counts seconds from twelve hours before noon, which differs from midnight on the days the clock changes. */
 fun serviceDayStart(date: LocalDate): Instant = date.atTime(12, 0).atZone(IsraelZone).toInstant().minusSeconds(12 * 3600)
 
+/** Night lines run until about four in the morning, and belong to the evening before. */
+private fun nextMorning(time: Instant): Instant {
+    val local = time.atZone(IsraelZone)
+    val four = local.toLocalDate().atTime(4, 0).atZone(IsraelZone)
+    return (if (local < four) four else local.toLocalDate().plusDays(1).atTime(4, 0).atZone(IsraelZone)).toInstant()
+}
+
 data class TimetableInfo(val builtAt: String, val validFrom: LocalDate, val validTo: LocalDate) {
     fun isExpired(today: LocalDate) = today > validTo
 }
@@ -213,13 +220,24 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
      * and two days ahead when little is left today, as before Shabbat.
      */
     fun upcoming(stopId: Int, now: Instant): List<Departure> {
-        val soon = departures(stopId, now.minusSeconds(2 * 3600), now.plusSeconds(3 * 3600))
+        val near = now.plusSeconds(3 * 3600)
+        val soon = markLast(departures(stopId, now.minusSeconds(2 * 3600), nextMorning(near))).filter { it.time < near }
         if (soon.count { it.time >= now && it.canBoard } >= 5) return soon
-        val ahead = departures(stopId, now.plusSeconds(3 * 3600), now.plusSeconds(60 * 3600))
+        val ahead = markLast(departures(stopId, near, nextMorning(now.plusSeconds(60 * 3600))))
         return soon + ahead.filter { it.canBoard }.take(15)
     }
 
     /** Times of a line at a stop on one service day. Buses after midnight are listed under the day before, as the Ministry does. */
+    /** [list] must reach the end of its last night. */
+    private fun markLast(list: List<Departure>): List<Departure> {
+        val last = list.filter { it.canBoard }.groupBy { it.line.key to nextMorning(it.time) }.values.mapTo(HashSet()) { trips -> trips.maxBy { it.time } }
+        return list.map { if (it in last) it.copy(isLast = true) else it }
+    }
+
+    /** Whether [line] has no later trip from this stop on the night of [time]. */
+    fun isLast(stopId: Int, line: LineRef, time: Instant): Boolean =
+        departures(stopId, time.plusSeconds(60), nextMorning(time)).none { it.canBoard && it.line.key == line.key }
+
     fun timesOn(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> =
         departuresOn(date, callsAt(stopId, routes), 0, 48 * 3600).filter { it.canBoard }.map { it.time }.distinct().sorted()
 

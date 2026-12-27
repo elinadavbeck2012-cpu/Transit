@@ -1,7 +1,9 @@
 package app.transitil
 
 import app.transitil.data.GeoPoint
+import app.transitil.data.IsraelZone
 import app.transitil.data.Mode
+import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,7 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 class TimetableDbTest {
@@ -68,5 +69,20 @@ class TimetableDbTest {
     @Test fun `timetable expires the day after its last date`() {
         assertFalse(db.info.isExpired(LocalDate.of(2027, 1, 31)))
         assertTrue(db.info.isExpired(LocalDate.of(2027, 2, 1)))
+    }
+
+    @Test fun `the last trip of the night is marked, and only that one`() {
+        val day = LocalDate.of(2027, 1, 7)
+        val from = day.atTime(5, 0).atZone(IsraelZone).toInstant()
+        val until = day.plusDays(1).atTime(4, 0).atZone(IsraelZone).toInstant()
+        val all = db.departures(100, from, until).filter { it.canBoard }
+        assertTrue(all.isNotEmpty())
+        all.groupBy { it.line.key }.values.forEach { trips ->
+            val last = trips.maxBy { it.time }
+            trips.forEach { assertEquals(it.time == last.time, db.isLast(100, it.line, it.time)) }
+            val shown = db.upcoming(100, last.time.minusSeconds(60)).filter { it.line.key == last.line.key && it.time < until }
+            assertEquals(listOf(true), shown.filter { it.time >= last.time }.map { it.isLast })
+            assertTrue(shown.filter { it.time < last.time }.none { it.isLast })
+        }
     }
 }

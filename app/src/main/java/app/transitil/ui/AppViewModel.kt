@@ -3,8 +3,13 @@ package app.transitil.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.transitil.Services
+import app.transitil.alerts.AlertPlan
+import app.transitil.alerts.AlertRide
+import app.transitil.alerts.AlertSettings
+import app.transitil.alerts.AlertStop
 import app.transitil.data.AppCheck
 import app.transitil.data.AppUpdateState
+import app.transitil.data.Arrival
 import app.transitil.data.ArrivalsWatcher
 import app.transitil.data.GeoPoint
 import app.transitil.data.Itinerary
@@ -15,6 +20,7 @@ import app.transitil.data.Mode
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
 import app.transitil.data.RecentPlace
+import app.transitil.data.RideStop
 import app.transitil.data.SavedLine
 import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
@@ -25,6 +31,7 @@ import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.data.arrangeItineraries
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +101,11 @@ sealed interface MapTarget {
 
 /** [members] are the platforms when the stop is a station. */
 data class StopDetails(val stop: Stop, val lines: List<LineRef>, val members: Set<Int> = emptySet())
+
+fun Leg.Ride.toAlert(stopsBefore: Int): AlertRide {
+    fun RideStop.alert() = AlertStop(id, name, code.toIntOrNull(), time, point)
+    return AlertRide(line, tripStart, from.alert(), to.alert(), stops[(stops.lastIndex - stopsBefore).coerceAtLeast(0)].alert())
+}
 
 /** A saved place while it is being edited. [id] is 0 for a new one. */
 data class PlaceDraft(val id: Int, val name: String, val icon: PlaceIcon, val address: Place?) {
@@ -286,12 +298,38 @@ class AppViewModel(private val services: Services) : ViewModel() {
         val db = (timetable.value as? TimetableState.Ready)?.db ?: return@withContext found
         found.map { trip ->
             Itinerary(trip.legs.map { leg ->
-                if (leg !is Leg.Ride || leg.line.mode == Mode.RAIL || leg.from.id == null || leg.to.id == null) leg
-                else leg.copy(also = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(300), leg.start.plusSeconds(1200))
+                val from = (leg as? Leg.Ride)?.from?.id
+                val line = from?.let { db.line(leg.line.routeId)?.ref }
+                if (leg !is Leg.Ride || from == null) leg
+                else if (leg.line.mode == Mode.RAIL || leg.to.id == null) leg.copy(isLast = line != null && db.isLast(from, line, leg.start))
+                else leg.copy(isLast = line != null && db.isLast(from, line, leg.start), also = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(300), leg.start.plusSeconds(1200))
                     .filter { it.number != leg.line.number }.take(3))
             })
         }
     }
+
+    // Alerts
+
+    val alert: StateFlow<AlertPlan?> = services.alerts.active
+    val alertSettings: StateFlow<AlertSettings> = services.alerts.settings
+    fun changeAlerts(settings: AlertSettings) = services.alerts.change(settings)
+    fun alertsAllowed() = services.alerts.allowed()
+    fun stopAlerts() = services.alerts.stop()
+    fun resumeAlerts() = services.alerts.resume()
+    fun tryAlert() = services.alerts.tryOut()
+
+    fun alertFor(arrival: Arrival, stopId: Int) {
+        val stop = (timetable.value as? TimetableState.Ready)?.db?.stop(stopId) ?: return
+        val planned = arrival.time.minusSeconds(60L * (arrival.delayMinutes ?: 0))
+        val ride = AlertRide(arrival.line, arrival.tripStart, AlertStop(stop.id, stop.name, stop.code, planned, stop.point))
+        services.alerts.start(AlertPlan(listOf(ride), lead = lead()))
+    }
+
+    fun alertFor(trip: Itinerary) {
+        val rides = trip.rides.ifEmpty { return }.map { it.toAlert(alertSettings.value.stopsBefore) }
+        services.alerts.start(AlertPlan(rides, Duration.between(trip.start, trip.rides.first().start), lead()))
+    }
+    private fun lead() = Duration.ofMinutes(alertSettings.value.leadMinutes.toLong())
 
     /** Stops where the rides on screen begin. Their arrivals tell whether those rides are on time. */
     private val rideStops = MutableStateFlow(emptyList<Int>() to false)

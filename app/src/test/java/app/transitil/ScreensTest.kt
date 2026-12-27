@@ -11,9 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +23,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import app.transitil.alerts.AlertPlan
+import app.transitil.alerts.AlertRide
+import app.transitil.alerts.AlertSettings
+import app.transitil.alerts.AlertStop
 import app.transitil.data.AppCheck
 import app.transitil.data.AppRelease
 import app.transitil.data.AppUpdateState
@@ -33,6 +39,7 @@ import app.transitil.data.LiveState
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
 import app.transitil.data.RecentPlace
+import app.transitil.data.RestDay
 import app.transitil.data.SavedLine
 import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
@@ -40,6 +47,7 @@ import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.ui.AboutScreen
+import app.transitil.ui.AlertButtons
 import app.transitil.ui.Boarding
 import app.transitil.ui.FavoriteLine
 import app.transitil.ui.FavoriteStop
@@ -48,6 +56,7 @@ import app.transitil.ui.FavoritesState
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
+import app.transitil.ui.LocalAlerts
 import app.transitil.ui.LocalMapEnabled
 import app.transitil.ui.LocalStars
 import app.transitil.ui.MapScreen
@@ -67,7 +76,9 @@ import app.transitil.ui.StopDetails
 import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
 import app.transitil.ui.draft
+import app.transitil.ui.toAlert
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -152,7 +163,7 @@ class ScreensTest {
         return StopArrivals(
             100, if (withLive) listOf(
                 one(0, ArrivalStatus.ON_TIME, 0), one(4, ArrivalStatus.LATE, 5), one(8, ArrivalStatus.OFF_ROUTE, 1),
-                one(17, ArrivalStatus.SCHEDULED), one(26, ArrivalStatus.ON_TIME, -3), one(1100, ArrivalStatus.SCHEDULED),
+                one(17, ArrivalStatus.SCHEDULED), one(26, ArrivalStatus.ON_TIME, -3), one(1100, ArrivalStatus.SCHEDULED).copy(isLast = true),
             ) else listOf(one(17, ArrivalStatus.SCHEDULED)), live, if (withLive) now.minusSeconds(12) else null, now,
         )
     }
@@ -386,5 +397,70 @@ class ScreensTest {
         }
         compose.onNodeWithText("מחיקת היעדים האחרונים").performClick()
         assertEquals(1, cleared)
+    }
+
+    private val plan5 get() = AlertPlan(trip().rides.map { it.toAlert(1) }, Duration.ofMinutes(3))
+
+    @Test fun bells() {
+        var plan by mutableStateOf<AlertPlan?>(null)
+        val state = arrivals()
+        val third = state.arrivals[3]
+        show("stop-bells", dark = false) {
+            CompositionLocalProvider(LocalAlerts provides AlertButtons(plan, { a, stop ->
+                plan = AlertPlan(listOf(AlertRide(a.line, a.tripStart, AlertStop(stop, "אלף", 5001, a.time, here))))
+            }, {})) { Stop(false, state.copy(arrivals = listOf(third.copy(tripStart = now.minusSeconds(60))) + state.arrivals)) }
+        }
+        compose.onAllNodesWithContentDescription("התראה לפני קו 5")[0].performClick()
+        compose.onAllNodesWithContentDescription("ביטול ההתראה לפני קו 5").assertCountEquals(1)
+        compose.onRoot().captureRoboImage("build/screens/stop-bells.png")
+    }
+
+    @Test fun bellsLargeText() = show("stop-bells-large", font = 2f) {
+        CompositionLocalProvider(LocalAlerts provides AlertButtons(null, { _, _ -> }, {})) { Stop(true, arrivals()) }
+    }
+
+    @Test fun tripAlerts() {
+        var toggled = 0
+        var plan by mutableStateOf<AlertPlan?>(null)
+        show("trip-alerts") {
+            CompositionLocalProvider(LocalAlerts provides AlertButtons(plan, { _, _ -> }, { toggled++; plan = plan5 })) {
+                TripScreen(trip(), "אלף 10", emptyMap(), true, null, none, {}, { _, _ -> }, {}, {}, trip().start)
+            }
+        }
+        compose.onNodeWithText("לצאת עכשיו").assertIsDisplayed()
+        compose.onNodeWithText("הפעלת התראות למסלול").performClick()
+        compose.onNodeWithText("ביטול ההתראות").assertIsDisplayed()
+        assertEquals(1, toggled)
+    }
+
+    @Test fun lastRide() {
+        val last = Itinerary(trip().legs.map { if (it is Leg.Ride) it.copy(isLast = true) else it })
+        show("route-last") { RouteScreen(RouteRequest(place), RouteState.Found(listOf(last), now), emptyMap(), false, none, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, now) }
+        compose.onNodeWithText("נסיעה אחרונה להיום", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun leaveTimePassed() {
+        show("trip-passed") { TripScreen(trip(), "אלף 10", emptyMap(), true, null, none, {}, { _, _ -> }, {}, {}, trip().start.plusSeconds(300)) }
+        compose.onNodeWithText("שעת היציאה עברה", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun homeWithAlertAndShabbat() {
+        var stopped = 0
+        show("home-alert") {
+            HomeScreen(TimetableState.Ready(db), NearbyState.Found(nearby), emptyMap(), false, false, none, {}, {}, {}, {}, {}, {}, {},
+                LocalDate.of(2027, 1, 5), places = saved, alert = plan5, onStopAlert = { stopped++ }, restDay = RestDay.SHABBAT_EVE)
+        }
+        compose.onNodeWithText("ביטול ההתראות").performClick()
+        assertEquals(1, stopped)
+    }
+
+    @Test fun alertSettings() {
+        var settings by mutableStateOf(AlertSettings())
+        show("about-alerts", dark = false) {
+            AboutScreen(TimetableState.Ready(db), false, null, AppUpdateState.None, null, false, none, {}, {}, {}, {}, {}, settings, { settings = it })
+        }
+        compose.onNodeWithText("10 דק׳").performClick()
+        compose.onNodeWithText("2 תחנות").performClick()
+        assertEquals(AlertSettings(10, 2), settings)
     }
 }
