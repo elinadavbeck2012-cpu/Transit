@@ -86,6 +86,18 @@ class AppFlowTest {
         find(selector).click()
     }
 
+    private fun tapHighest(selector: BySelector) {
+        repeat(5) {
+            find(selector)
+            try {
+                return device.findObjects(selector).minBy { it.visibleBounds.top }.click()
+            } catch (e: StaleObjectException) {
+                readScreenAfresh()
+            }
+        }
+        throw AssertionError("keeps changing: $selector")
+    }
+
     private fun shot(name: String, settle: Long = 1_500) {
         Thread.sleep(settle)
         assertTrue(device.takeScreenshot(File(dir, "$name.png")))
@@ -144,7 +156,7 @@ class AppFlowTest {
         find(By.textContains("מגיע ראשון"))
         shot("23-route", 5_000)
         tap(By.textContains("מגיע ראשון"))
-        find(By.textStartsWith("לצאת ב-"))
+        find(By.text(Pattern.compile("לצאת ב-.*|לצאת עכשיו|שעת היציאה עברה.*")))
         shot("24-trip", 10_000)
         tap(By.desc("חזרה"))
 
@@ -283,8 +295,9 @@ class AppFlowTest {
         search("5200")
         tap(By.textContains("בנייני האומה"))
         find(By.text("הגעות"))
-        tap(By.descStartsWith("הוספה למועדפים: בנייני האומה"))
-        find(By.descStartsWith("הסרה מהמועדפים: בנייני האומה"))
+        // Stars of the stops around are not on screen, because the panel shows one stop.
+        tap(By.desc(Pattern.compile("הוספה למועדפים: .*בנייני האומה")))
+        find(By.desc(Pattern.compile("הסרה מהמועדפים: .*בנייני האומה")))
         tap(By.text("כל הקווים"))
         tap(By.text("לכיוון קרית הממשלה"))
         find(By.text("לוח זמנים"))
@@ -295,7 +308,7 @@ class AppFlowTest {
         tap(By.text("מועדפים"))
         find(By.textContains("בנייני האומה"))
         shot("30-favorites", 6_000)
-        tap(By.descStartsWith("הסרה מהמועדפים: בנייני האומה"))
+        tap(By.desc(Pattern.compile("הסרה מהמועדפים: .*בנייני האומה")))
         tap(By.text("ביטול ההסרה"))
         find(By.textContains("בנייני האומה"))
         tap(By.textContains("בנייני האומה"))
@@ -315,8 +328,7 @@ class AppFlowTest {
         find(By.text("לאן נוסעים?"))
         shot("32-home-with-place", 4_000)
         // The word is also the name of the tab, which comes after it on the screen.
-        find(By.text("בית"))
-        device.findObjects(By.text("בית")).minBy { it.visibleBounds.top }.click()
+        tapHighest(By.text("בית"))
         find(By.text("המיקום שלי"))
         find(By.textContains("מגיע ראשון"))
         shot("33-route-home")
@@ -374,6 +386,7 @@ class AppFlowTest {
         }
         var chosen: Pair<Int, UiObject2>? = null
         for (attempt in 1..12) {
+            readScreenAfresh()
             try {
                 chosen = candidate()
                 if (chosen != null) {

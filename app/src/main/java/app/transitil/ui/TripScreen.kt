@@ -57,7 +57,7 @@ fun TripScreen(
                 val leave = trip.leaveAt(live)
                 val left = Duration.between(now, leave).seconds
                 Text(when {
-                    left < -60 -> stringResource(R.string.leave_passed, whenText(leave, today))
+                    left < -120 -> stringResource(R.string.leave_passed, whenText(leave, today))
                     left <= 60 -> stringResource(R.string.leave_right_now)
                     else -> stringResource(R.string.leave_time, whenText(leave, today))
                 }, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)

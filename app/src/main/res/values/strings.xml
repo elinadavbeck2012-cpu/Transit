@@ -224,7 +224,7 @@
     <string name="many_stops">%1$d תחנות</string>
     <string name="alert_note">שינוי כאן חל על ההתראה הבאה שתופעל. האפליקציה לא יודעת אם באמת עלית לקו, ומניחה שכן.</string>
     <string name="alerts_blocked">ההתראות חסומות בהגדרות הטלפון, ולכן לא הופעלו.</string>
-    <string name="alert_set">הופעל</string>
+    <string name="alert_set">ההתראות הופעלו</string>
     <string name="last_today">הנסיעה האחרונה להיום לפי הלוח</string>
     <string name="last_line_today">נסיעה אחרונה להיום של קו %1$s לפי הלוח</string>
     <string name="last_train_today">הרכבת האחרונה להיום לפי הלוח</string>

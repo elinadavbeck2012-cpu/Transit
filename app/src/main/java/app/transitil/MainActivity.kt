@@ -178,28 +178,29 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     val alertsBlocked = stringResource(R.string.alerts_blocked)
     val settingsText = stringResource(R.string.open_settings)
     val alertSet = stringResource(R.string.alert_set)
-    var wanted by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun startAlert(start: () -> Unit) {
+    var wanted by remember { mutableStateOf<Pair<Boolean, () -> Unit>?>(null) }
+    fun startAlert(confirm: Boolean, start: () -> Unit) {
         val allowed = vm.alertsAllowed()
         if (allowed) start()
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (allowed) snackbar.showSnackbar(alertSet)
-            else if (snackbar.showSnackbar(alertsBlocked, settingsText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+            if (allowed) {
+                if (confirm) snackbar.showSnackbar(alertSet)
+            } else if (snackbar.showSnackbar(alertsBlocked, settingsText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
                 open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID))
             }
         }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        wanted?.let(::startAlert)
+        wanted?.let { (confirm, start) -> startAlert(confirm, start) }
         wanted = null
     }
     /** Asks for the permission the first time an alert is wanted, and not before. */
-    fun askThenStart(start: () -> Unit) {
+    fun askThenStart(confirm: Boolean = true, start: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33 && !vm.alertsAllowed()) {
-            wanted = start
+            wanted = confirm to start
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else startAlert(start)
+        } else startAlert(confirm, start)
     }
     val bells = AlertButtons(
         alert,
@@ -374,7 +375,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     timetable, updating, result, appUpdate, appCheck, appChecking, padding, { nav.popBackStack() }, vm::updateTimetable,
                     onCheckApp = { vm.checkApp(true) }, onInstall = vm::installApp,
                     onLink = { open(Intent(Intent.ACTION_VIEW, it.toUri())) },
-                    alerts = alertSettings, onAlerts = vm::changeAlerts, onTryAlert = { askThenStart(vm::tryAlert) },
+                    alerts = alertSettings, onAlerts = vm::changeAlerts, onTryAlert = { askThenStart(false, vm::tryAlert) },
                     onAlertSound = {
                         vm.alertsAllowed() // Makes sure that the page below exists.
                         open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID)
