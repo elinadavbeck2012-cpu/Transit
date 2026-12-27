@@ -25,5 +25,25 @@ mkdir -p screenshots
 "$adb" shell am instrument -w app.transitil.test/androidx.test.runner.AndroidJUnitRunner | tee screenshots/result.txt
 "$adb" pull /sdcard/Android/data/app.transitil/files/screens screenshots/ || true
 "$adb" logcat -d -b crash > screenshots/crash.txt || true
+
+# The shrunk release build: opens, finds a stop, and updates in place.
+release_ok=1
+if [ -f release-1.apk ]; then
+  "$adb" uninstall app.transitil.test >/dev/null; "$adb" uninstall app.transitil >/dev/null
+  "$adb" logcat -b crash -c
+  for code in 1 2; do
+    "$adb" install -r "release-$code.apk"
+    "$adb" shell am start -W -n app.transitil/.MainActivity
+    sleep 15
+    "$adb" exec-out screencap -p > "screenshots/release-$code.png"
+    "$adb" shell uiautomator dump /sdcard/ui.xml >/dev/null
+    "$adb" shell cat /sdcard/ui.xml | grep -q "לאן נוסעים" || release_ok=0
+    "$adb" shell dumpsys package app.transitil | grep -q "versionCode=$code " || release_ok=0
+    "$adb" shell input keyevent KEYCODE_HOME
+  done
+  "$adb" logcat -d -b crash > screenshots/release-crash.txt
+  grep -q "app.transitil" screenshots/release-crash.txt && release_ok=0
+  echo "release build ok: $release_ok" | tee -a screenshots/result.txt
+fi
 "$adb" emu kill || true
-grep -q "^OK (" screenshots/result.txt
+grep -q "^OK (" screenshots/result.txt && [ "$release_ok" = 1 ]

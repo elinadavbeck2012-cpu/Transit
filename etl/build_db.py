@@ -44,7 +44,7 @@ create table shape(id integer primary key, points blob not null);
 
 
 def varint(out, n):
-    """Zigzag varint, matching Varint.kt."""
+    """Zigzag varint, matching Codec.kt."""
     n = n * 2 if n >= 0 else -n * 2 - 1
     while n > 127:
         out.append(n & 127 | 128)

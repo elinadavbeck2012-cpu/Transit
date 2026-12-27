@@ -67,6 +67,15 @@ jobs:
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - run: etl/fetch_and_build.sh app/src/main/assets
       - run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Release builds signed with a throwaway key, to test installing and updating
+        run: |
+          export TRANSIT_KEYSTORE_FILE=$RUNNER_TEMP/test.jks TRANSIT_KEYSTORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore "$TRANSIT_KEYSTORE_FILE" -storetype PKCS12 -alias transit -keyalg RSA \
+            -dname CN=test -storepass "$TRANSIT_KEYSTORE_PASSWORD"
+          for code in 1 2; do
+            TRANSIT_VERSION_CODE=$code ./gradlew --no-daemon assembleRelease -Pemulator
+            cp app/build/outputs/apk/release/app-release.apk "release-$code.apk"
+          done
       - run: .github/emulator-test.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v5
         if: always()

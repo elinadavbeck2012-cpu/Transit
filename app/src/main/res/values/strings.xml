@@ -34,7 +34,6 @@
     <string name="no_lines">אין קווים בלוח הזמנים של התחנה הזאת.</string>
     <string name="towards">לכיוון %1$s</string>
     <string name="line_number">קו %1$s</string>
-    <string name="train">רכבת</string>
     <string name="mode_bus">אוטובוס</string>
     <string name="mode_rail">רכבת</string>
     <string name="mode_tram">רכבת קלה</string>

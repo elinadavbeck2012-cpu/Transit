@@ -36,7 +36,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Without a key the release APK stays unsigned, so it can never be mistaken for a real one.
             signingConfig = signingConfigs.findByName("release")
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // Emulators are x86_64. Used only to test the release build in CI.
+                if (providers.gradleProperty("emulator").isPresent) abiFilters += "x86_64"
+            }
         }
     }
 
