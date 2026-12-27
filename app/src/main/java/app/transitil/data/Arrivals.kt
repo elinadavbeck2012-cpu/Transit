@@ -99,7 +99,7 @@ class OffRouteDetector {
     private val off = HashSet<String>()
     val journeys: Set<String> get() = off.toSet()
 
-    fun update(journey: String, metersFromRoute: Double) {
+    @Synchronized fun update(journey: String, metersFromRoute: Double) {
         if (metersFromRoute > FAR_METERS) {
             far.merge(journey, 1, Int::plus)
             if (far.getValue(journey) >= 2) off += journey

@@ -21,13 +21,19 @@ data class StopArrivals(
     /** When the live source last answered. */
     val checkedAt: Instant?,
     val now: Instant,
+    /** Where vehicles were at the last check, by journey. Only for those that were asked about lately. */
+    val positions: Map<String, GeoPoint> = emptyMap(),
 )
 
 /** Follows a stop for as long as someone is looking. */
 class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () -> Instant = Instant::now) {
 
-    /** [refresh] asks for an immediate check. [watchRoutes] also looks for vehicles that left their route. */
-    fun watch(db: TimetableDb, stop: Stop, refresh: Flow<Unit>, watchRoutes: Boolean): Flow<StopArrivals> = flow {
+    /**
+     * [refresh] asks for an immediate check. [watchRoutes] also asks where the next vehicles are, and looks for those that
+     * left their route. With [onlyLine] these are vehicles of that line.
+     */
+    fun watch(db: TimetableDb, stop: Stop, refresh: Flow<Unit>, watchRoutes: Boolean, onlyLine: String? = null): Flow<StopArrivals> = flow {
+        val positions = HashMap<String, Pair<GeoPoint, Instant>>()
         val slips = SlipDetector()
         val offRoute = OffRouteDetector()
         var slipping = emptySet<String>()
@@ -42,7 +48,8 @@ class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () 
                 scheduled = db.upcoming(stop.id, now)
                 scheduledAt = now
             }
-            emit(StopArrivals(stop.id, mergeArrivals(scheduled, snapshot, now, slipping, offRoute.journeys), state, snapshot?.checkedAt, now))
+            emit(StopArrivals(stop.id, mergeArrivals(scheduled, snapshot, now, slipping, offRoute.journeys), state, snapshot?.checkedAt, now,
+                positions.filterValues { Duration.between(it.second, now) <= LIVE_MAX_AGE }.mapValues { it.value.first }))
         }
         show()
         while (true) {
@@ -61,8 +68,9 @@ class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () 
                 nextCheck = clock().plus(CHECK_EVERY)
                 show()
                 if (watchRoutes && state == LiveState.OK) {
-                    val next = mergeArrivals(scheduled, snapshot, clock()).filter { it.isLive && it.line.mode != Mode.RAIL }.take(3)
-                    checkRoutes(db, next, stop.code!!, offRoute)
+                    val next = mergeArrivals(scheduled, snapshot, clock())
+                        .filter { it.isLive && it.line.mode != Mode.RAIL && (onlyLine == null || it.line.key == onlyLine) }.take(3)
+                    checkRoutes(db, next, stop.code!!, offRoute).forEach { (journey, at) -> positions[journey] = at to clock() }
                     show()
                 }
             }
@@ -71,18 +79,18 @@ class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () 
         }
     }
 
-    private suspend fun checkRoutes(db: TimetableDb, arrivals: List<Arrival>, stopCode: Int, detector: OffRouteDetector) = coroutineScope {
+    private suspend fun checkRoutes(db: TimetableDb, arrivals: List<Arrival>, stopCode: Int, detector: OffRouteDetector): Map<String, GeoPoint> = coroutineScope {
         arrivals.map { arrival ->
             async {
-                val path = arrival.shapeId?.let(db::path)?.takeIf { it.size > 1 } ?: return@async null
                 val at = try {
                     source.position(arrival.vehicle!!, stopCode)
                 } catch (e: IOException) {
                     null
                 } ?: return@async null
-                arrival.vehicle!!.journey to at.metersToPath(path)
+                arrival.shapeId?.let(db::path)?.takeIf { it.size > 1 }?.let { path -> detector.update(arrival.vehicle!!.journey, at.metersToPath(path)) }
+                arrival.vehicle!!.journey to at
             }
-        }.awaitAll().filterNotNull().forEach { (journey, meters) -> detector.update(journey, meters) }
+        }.awaitAll().filterNotNull().toMap()
     }
 
     private companion object {

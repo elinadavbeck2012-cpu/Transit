@@ -234,4 +234,7 @@
     <string name="rest_shabbat">שבת: רוב הקווים לא פועלים עד הערב.</string>
     <string name="rest_holiday_eve">ערב חג: רוב הקווים מפסיקים לפעול מוקדם. ייתכן שהלוח לא מעודכן לחג.</string>
     <string name="rest_holiday">חג: רוב הקווים לא פועלים עד הערב. ייתכן שהלוח לא מעודכן לחג.</string>
+    <string name="bus_here">האוטובוס ליד התחנה שלך</string>
+    <string name="bus_one_stop">האוטובוס ליד %1$s. נשארה תחנה אחת עד אליך</string>
+    <string name="bus_stops">האוטובוס ליד %1$s. נשארו %2$d תחנות עד אליך</string>
 </resources>

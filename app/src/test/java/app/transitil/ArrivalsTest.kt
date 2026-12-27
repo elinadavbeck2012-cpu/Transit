@@ -281,4 +281,29 @@ class ArrivalsTest {
         advanceTimeBy(30_000)
         assertEquals(ArrivalStatus.LATE, seen.last().arrivals.first().status)
     }
+
+    @Test fun `the place of a vehicle is known until it grows old`() = runTest {
+        val start = at("2027-01-04T08:01")
+        val here = GeoPoint(32.002, 34.8)
+        val source = FakeSource({ LiveSnapshot(start.plusMillis(currentTime), listOf(bus(at("2027-01-04T08:08")))) }, here)
+        val seen = follow(source, start)
+        val journey = seen.last().arrivals.first().vehicle!!.journey
+        assertEquals(mapOf(journey to here), seen.last().positions)
+        source.position = null
+        advanceTimeBy(80_000)
+        assertEquals(here, seen.last().positions[journey])
+        advanceTimeBy(30_000)
+        assertTrue(seen.last().positions.isEmpty())
+    }
+
+    @Test fun `with one line open only its vehicles are asked for`() = runTest {
+        val start = at("2027-01-04T08:01")
+        val source = FakeSource({ LiveSnapshot(start.plusMillis(currentTime), listOf(bus(at("2027-01-04T08:08")))) }, GeoPoint(32.002, 34.8))
+        val seen = mutableListOf<StopArrivals>()
+        val watcher = ArrivalsWatcher(source) { start.plusMillis(currentTime) }
+        backgroundScope.launch { watcher.watch(db, db.stop(101)!!, MutableSharedFlow(), true, "another line").toList(seen) }
+        runCurrent()
+        assertTrue(seen.last().arrivals.first().isLive)
+        assertTrue(seen.last().positions.isEmpty())
+    }
 }

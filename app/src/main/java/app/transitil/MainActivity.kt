@@ -358,7 +358,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 }
                 val me by vm.location.collectAsStateWithLifecycle()
                 val arrivals by vm.lineArrivals.collectAsStateWithLifecycle()
-                LaunchedEffect(chosen) { vm.setLineStop(chosen) }
+                LaunchedEffect(chosen) { vm.setLineStop(chosen, id) }
                 LineScreen(
                     state, dark, me, padding,
                     Boarding(setOfNotNull(chosen), arrivals?.takeIf { it.stopId == chosen }), vm::lineTimes,

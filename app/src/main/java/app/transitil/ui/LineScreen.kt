@@ -54,6 +54,7 @@ import app.transitil.data.Line
 import app.transitil.data.LineDirection
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
+import app.transitil.data.stopNear
 import java.time.Instant
 import java.time.LocalDate
 
@@ -103,11 +104,12 @@ fun LineScreen(
                 val direction = state.line.directions[index % state.line.directions.size]
                 val points = direction.stops.map { it.stop.point }
                 val board = direction.stops.indexOfFirst { it.stop.id in boarding.stopIds || it.stop.parent in boarding.stopIds }
+                val coming = boarding.arrivals?.let { a -> a.arrivals.filter { it.isLive && it.line.routeId in direction.routeIds }.mapNotNull { v -> a.positions[v.vehicle?.journey] } }.orEmpty()
                 Box(Modifier.fillMaxWidth().weight(.6f)) {
                     TransitMap(
                         dark, stringResource(R.string.map_label),
                         CameraTarget(direction.path.ifEmpty { points }, 14.0, "line-${direction.routeId}"),
-                        Modifier.fillMaxSize(), path = direction.path, pathStops = points, me = me,
+                        Modifier.fillMaxSize(), path = direction.path, pathStops = points, me = me, vehicles = coming,
                     )
                     MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
                 }
@@ -117,7 +119,7 @@ fun LineScreen(
                     if (tab == 0) list.scrollToItem(if (board > 2) board else 0)
                 }
                 val from = direction.stops.getOrNull(board) ?: direction.stops.first()
-                if (board >= 0) boarding.arrivals?.let { NextOnLine(it, direction.routeIds, from.stop.name, onRefresh) }
+                if (board >= 0) boarding.arrivals?.let { NextOnLine(it, direction, board, onRefresh) }
                 Tabs(listOf(R.string.tab_stops, R.string.tab_timetable), tab, Modifier.padding(top = 4.dp)) { tab = it }
                 if (tab == 0) LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(vertical = 8.dp)) {
                     item {
@@ -139,13 +141,24 @@ fun LineScreen(
 }
 
 @Composable
-private fun NextOnLine(state: StopArrivals, routes: Set<Int>, stopName: String, onRefresh: () -> Unit) {
-    val next = state.arrivals.filter { it.line.routeId in routes }.take(2)
+private fun NextOnLine(state: StopArrivals, direction: LineDirection, board: Int, onRefresh: () -> Unit) {
+    val next = state.arrivals.filter { it.line.routeId in direction.routeIds }.take(2)
     Section(null, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(stopName, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), style = MaterialTheme.typography.titleMedium)
+        Text(direction.stops[board].stop.name, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp), style = MaterialTheme.typography.titleMedium)
         if (next.isEmpty()) Text(stringResource(R.string.line_no_arrivals), Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            next.forEach { NextArrival(it, state.now) }
+            next.forEach { arrival ->
+                NextArrival(arrival, state.now)
+                val near = state.positions[arrival.vehicle?.journey]?.let { direction.stopNear(it, board) }
+                if (near != null) Text(
+                    when (val left = board - near) {
+                        0 -> stringResource(R.string.bus_here)
+                        1 -> stringResource(R.string.bus_one_stop, direction.stops[near].stop.name)
+                        else -> stringResource(R.string.bus_stops, direction.stops[near].stop.name, left)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
         LiveNote(state, Modifier.padding(start = 16.dp, end = 8.dp), onRefresh)
     }

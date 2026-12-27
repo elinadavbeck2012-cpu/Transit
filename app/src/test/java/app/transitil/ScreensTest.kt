@@ -36,6 +36,7 @@ import app.transitil.data.GeoPoint
 import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.LiveState
+import app.transitil.data.LiveVehicle
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
 import app.transitil.data.RecentPlace
@@ -46,6 +47,7 @@ import app.transitil.data.SavedStop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
+import app.transitil.data.stopNear
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.AlertButtons
 import app.transitil.ui.Boarding
@@ -462,5 +464,17 @@ class ScreensTest {
         compose.onNodeWithText("10 דק׳").performClick()
         compose.onNodeWithText("2 תחנות").performClick()
         assertEquals(AlertSettings(10, 2), settings)
+    }
+
+    @Test fun lineWithTheBusOnItsWay() {
+        val line = db.line(10)!!
+        val stops = line.directions[0].stops
+        val board = stops.last().stop
+        val vehicle = LiveVehicle("j", "1", line.ref!!.copy(routeId = 10), now, now.plusSeconds(400))
+        val state = StopArrivals(board.id, listOf(Arrival(vehicle.line, vehicle.expected, ArrivalStatus.ON_TIME, now, 0, vehicle = vehicle)), LiveState.OK, now, now,
+            mapOf("j" to stops[0].stop.point))
+        show("line-bus") { LineScreen(LineState.Found(line), true, null, none, Boarding(setOf(board.id, board.parent ?: board.id), state), onBack = {}, onStop = {}, onAbout = {}) }
+        compose.onNodeWithText("האוטובוס ליד ${stops[0].stop.name}. נשארו ${stops.size - 1} תחנות עד אליך").assertIsDisplayed()
+        assertEquals(null, line.directions[0].stopNear(GeoPoint(33.0, 35.0), 2))
     }
 }

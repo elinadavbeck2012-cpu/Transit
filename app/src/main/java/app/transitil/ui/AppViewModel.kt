@@ -211,10 +211,10 @@ class AppViewModel(private val services: Services) : ViewModel() {
     fun refreshArrivals() { viewModelScope.launch { refreshes.emit(Unit) } }
 
     /** Live and planned arrivals at a stop, for as long as the result is collected. */
-    private fun arrivalsAt(stopId: Int, watchRoutes: Boolean): Flow<StopArrivals?> = timetable.flatMapLatest { state ->
+    private fun arrivalsAt(stopId: Int, watchRoutes: Boolean, onlyRoute: Int? = null): Flow<StopArrivals?> = timetable.flatMapLatest { state ->
         val db = (state as? TimetableState.Ready)?.db
         val stop = db?.station(stopId)
-        if (stop == null) flowOf<StopArrivals?>(null) else watcher.watch(db, stop, refreshes, watchRoutes)
+        if (stop == null) flowOf<StopArrivals?>(null) else watcher.watch(db, stop, refreshes, watchRoutes, onlyRoute?.let { db.line(it)?.ref?.key })
     }.flowOn(Dispatchers.IO)
 
     val stopArrivals: StateFlow<StopArrivals?> = mapTarget
@@ -232,10 +232,10 @@ class AppViewModel(private val services: Services) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
 
     /** The stop where the user boards the line that is open. */
-    private val lineStop = MutableStateFlow<Int?>(null)
-    fun setLineStop(id: Int?) { lineStop.value = id }
+    private val lineStop = MutableStateFlow<Pair<Int, Int>?>(null)
+    fun setLineStop(id: Int?, routeId: Int) { lineStop.value = id?.let { it to routeId } }
     val lineArrivals: StateFlow<StopArrivals?> = lineStop
-        .flatMapLatest { id -> if (id == null) flowOf<StopArrivals?>(null) else arrivalsAt(id, true).map { it?.copy(stopId = id) } }
+        .flatMapLatest { at -> if (at == null) flowOf<StopArrivals?>(null) else at.let { (id, routeId) -> arrivalsAt(id, true, routeId).map { it?.copy(stopId = id) } } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
     suspend fun lineTimes(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> = withContext(Dispatchers.IO) {

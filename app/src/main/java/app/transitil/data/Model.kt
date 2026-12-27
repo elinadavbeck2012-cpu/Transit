@@ -81,6 +81,10 @@ data class LineDirection(
     val path: List<GeoPoint>,
 )
 
+/** The stop nearest to a vehicle on its way to stop number [board] of the line. Null when it is not near any of them. */
+fun LineDirection.stopNear(vehicle: GeoPoint, board: Int): Int? =
+    (0..board).minByOrNull { stops[it].stop.point.metersTo(vehicle) }?.takeIf { stops[it].stop.point.metersTo(vehicle) < 1_000 }
+
 data class Line(val number: String, val mode: Mode, val agency: String, val directions: List<LineDirection>, val ref: LineRef? = null)
 
 data class Place(val name: String, val area: String, val point: GeoPoint)

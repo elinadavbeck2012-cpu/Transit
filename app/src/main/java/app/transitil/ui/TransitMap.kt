@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.opengl.GLES20
 import android.view.Gravity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -13,15 +14,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.material3.MaterialTheme
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.DrawableCompat
@@ -58,6 +58,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -87,6 +88,7 @@ private const val PATH = "transit-path"
 private const val PATH_STOPS = "transit-path-stops"
 private const val PIN = "transit-pin"
 private const val ME = "transit-me"
+private const val VEHICLES = "transit-vehicles"
 private const val STYLE_WAIT_MS = 12_000L
 private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
@@ -116,6 +118,7 @@ fun TransitMap(
     pathStops: List<GeoPoint> = emptyList(),
     pin: GeoPoint? = null,
     me: GeoPoint? = null,
+    vehicles: List<GeoPoint> = emptyList(),
     attempt: Int = 0,
     onStop: (Int) -> Unit = {},
     onLongPress: (GeoPoint) -> Unit = {},
@@ -245,6 +248,7 @@ fun TransitMap(
     LaunchedEffect(style, path) { set(PATH, path.asLine()) }
     LaunchedEffect(style, pathStops) { set(PATH_STOPS, pathStops.asPoints()) }
     LaunchedEffect(style, pin) { set(PIN, listOfNotNull(pin).asPoints()) }
+    LaunchedEffect(style, vehicles) { set(VEHICLES, vehicles.asPoints()) }
     LaunchedEffect(style, me) { set(ME, listOfNotNull(me).asPoints()) }
     LaunchedEffect(map, camera) {
         val m = map ?: return@LaunchedEffect
@@ -335,4 +339,6 @@ private fun addLayers(style: Style, context: android.content.Context, brand: Int
     style.addSource(GeoJsonSource(ME, EMPTY))
     style.addLayer(CircleLayer("me-dot", ME).withProperties(
         circleColor(0xFF2F7DE1.toInt()), circleRadius(7f), circleStrokeColor(Color.WHITE), circleStrokeWidth(3f)))
+    style.addSource(GeoJsonSource(VEHICLES, EMPTY))
+    style.addLayer(SymbolLayer("vehicle-icon", VEHICLES).withProperties(iconImage("mode-3"), iconAllowOverlap(true), iconSize(1.35f)))
 }
