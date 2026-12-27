@@ -1,6 +1,7 @@
 package app.transitil
 
 import android.content.Intent
+import android.net.ConnectivityManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,6 +13,7 @@ import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -89,7 +91,7 @@ class AppFlowTest {
         search("דיזנגוף 50")
         find(By.text("כתובות ומקומות"))
         shot("07-search-address")
-        find(By.textStartsWith("דיזנגוף 50")).click()
+        find(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView")).click()
         find(By.text("תחנות ליד המקום"))
         shot("08-address-on-map", 12_000)
     }
@@ -103,12 +105,15 @@ class AppFlowTest {
 
     @Test fun e_worksWithoutInternet() {
         network(false)
+        val connected = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+        assumeFalse("this emulator cannot turn its network off", connected)
         search("5200")
         find(By.textContains("בנייני האומה")).click()
         find(By.text("קווים שעוצרים כאן"))
         shot("11-offline-map", 8_000)
         device.pressBack()
         search("הרצל רחובות")
+        device.pressEnter() // Closes the keyboard, which covers the message.
         find(By.textStartsWith("חיפוש כתובות לא זמין"))
         shot("12-offline-search")
     }

@@ -43,6 +43,7 @@ import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.not
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
@@ -82,7 +83,13 @@ private const val PATH_STOPS = "transit-path-stops"
 private const val PIN = "transit-pin"
 private const val ME = "transit-me"
 private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
-private const val BLANK_STYLE = """{"version":8,"glyphs":"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf","sources":{},"layers":[]}"""
+
+/**
+ * Shown when the map cannot be downloaded. Without a background layer the screen would be black. The letters come
+ * from the APK, because stops are not drawn at all until the letters of their names have loaded.
+ */
+private fun blankStyle(color: Int) = """{"version":8,"glyphs":"asset://fonts/{fontstack}/{range}.pbf","sources":{},
+    "layers":[{"id":"background","type":"background","paint":{"background-color":"#%06x"}}]}""".format(color and 0xFFFFFF)
 private val FONT = arrayOf("Noto Sans Regular")
 
 private fun List<GeoPoint>.asPoints() = joinToString(",", """{"type":"FeatureCollection","features":[""", "]}") {
@@ -189,6 +196,8 @@ fun TransitMap(
         style = null
         fun ready(s: Style) {
             preferHebrew(s)
+            // Tall buildings hide the streets and stops behind them.
+            s.layers.filterIsInstance<FillExtrusionLayer>().forEach { s.removeLayer(it) }
             addLayers(s, context, brand, onBrand, background, text)
             style = s
         }
@@ -198,7 +207,7 @@ fun TransitMap(
             if (!failed && style == null) {
                 failed = true
                 currentOnFailed(true)
-                m.setStyle(Style.Builder().fromJson(BLANK_STYLE)) { ready(it) }
+                m.setStyle(Style.Builder().fromJson(blankStyle(background))) { ready(it) }
             }
         }
         view.addOnDidFailLoadingMapListener(failure)

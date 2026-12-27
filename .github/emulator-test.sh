@@ -25,13 +25,14 @@ timeout 600 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/n
 "$adb" shell settings put global transition_animation_scale 0
 "$adb" shell settings put global animator_duration_scale 0
 # Tel Aviv Savidor station: a public place, not anyone's home.
-"$adb" emu geo fix 34.7981 32.0838
+(while sleep 2; do "$adb" emu geo fix 34.7981 32.0838 >/dev/null 2>&1 || break; done) &
 "$adb" install -r app/build/outputs/apk/debug/app-debug.apk
 "$adb" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 mkdir -p screenshots
 "$adb" shell am instrument -w app.transitil.test/androidx.test.runner.AndroidJUnitRunner | tee screenshots/result.txt
 "$adb" pull /sdcard/Android/data/app.transitil/files/screens screenshots/ || true
 "$adb" logcat -d -b crash > screenshots/crash.txt || true
+"$adb" logcat -d | grep -E "Mbgl|AndroidRuntime" > screenshots/map-log.txt || true
 
 # The shrunk release build: opens, finds a stop, and updates in place.
 release_ok=1
