@@ -2,6 +2,7 @@ package app.transitil
 
 import android.app.Application
 import app.transitil.data.AppUpdates
+import app.transitil.data.Favorites
 import app.transitil.data.GinzburgRealtime
 import app.transitil.data.PlaceSearch
 import app.transitil.data.RealtimeSource
@@ -10,15 +11,16 @@ import app.transitil.data.TimetableStore
 import app.transitil.data.TimetableUpdateWorker
 import app.transitil.data.TransitousPlaceSearch
 import app.transitil.data.TransitousRoutePlanner
+import app.transitil.data.UserDb
 import app.transitil.location.AndroidLocationSource
 import app.transitil.location.LocationSource
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 /** Everything the screens need. Outside services sit behind interfaces so they can be replaced. */
 interface Services {
@@ -28,6 +30,7 @@ interface Services {
     val realtime: RealtimeSource
     val routes: RoutePlanner
     val updates: AppUpdates
+    val favorites: Favorites
 }
 
 open class TransitApp : Application() {
@@ -62,6 +65,7 @@ open class TransitApp : Application() {
             override val updates = AppUpdates(
                 this@TransitApp, http.newBuilder().callTimeout(15, TimeUnit.MINUTES).build(), BuildConfig.UPDATES_URL.toHttpUrl(), BuildConfig.VERSION_CODE,
             )
+            override val favorites = UserDb.open(this@TransitApp).favorites()
             override val location = AndroidLocationSource(this@TransitApp)
             // An answer that takes longer is of no use to someone at a stop.
             override val realtime = GinzburgRealtime(

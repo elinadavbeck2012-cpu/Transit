@@ -17,12 +17,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
@@ -46,15 +52,18 @@ import app.transitil.data.TimetableState
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.AppViewModel
 import app.transitil.ui.Boarding
+import app.transitil.ui.FavoritesScreen
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
+import app.transitil.ui.LocalStars
 import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
 import app.transitil.ui.RouteRequest
 import app.transitil.ui.RouteScreen
 import app.transitil.ui.RouteState
 import app.transitil.ui.SearchScreen
+import app.transitil.ui.Stars
 import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
 import app.transitil.ui.asPlace
@@ -82,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
 private const val HOME = "home"
 private const val MAP = "map"
+private const val FAVORITES = "favorites"
 private const val SEARCH = "search"
 private const val ABOUT = "about"
 private const val ROUTE = "route"
@@ -124,10 +134,26 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     }
     val pointName = stringResource(R.string.map_point)
 
-    Scaffold(
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val stars = favorites?.let { Stars(it.stopIds, it.lineKeys, vm::toggleStop, vm::toggleLine) }
+    val snackbar = remember { SnackbarHostState() }
+    val removed by vm.removed.collectAsStateWithLifecycle()
+    val removedText = stringResource(R.string.favorite_removed)
+    val undoText = stringResource(R.string.undo)
+    LaunchedEffect(removed) {
+        val item = removed ?: return@LaunchedEffect
+        if (snackbar.showSnackbar(removedText, undoText, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.putBack(item)
+        vm.removed.value = null
+    }
+
+    CompositionLocalProvider(LocalStars provides stars) { Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (route == HOME || route == MAP) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                listOf(Triple(HOME, R.string.nav_home, R.drawable.ic_home), Triple(MAP, R.string.nav_map, R.drawable.ic_map)).forEach { (r, label, icon) ->
+            if (route == HOME || route == MAP || route == FAVORITES) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                listOf(
+                    Triple(HOME, R.string.nav_home, R.drawable.ic_home), Triple(MAP, R.string.nav_map, R.drawable.ic_map),
+                    Triple(FAVORITES, R.string.favorites, R.drawable.ic_star),
+                ).forEach { (r, label, icon) ->
                     NavigationBarItem(route == r, { nav.openTab(r) }, { Icon(painterResource(icon), null) }, label = { Text(stringResource(label)) })
                 }
             }
@@ -172,6 +198,13 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onPoint = { vm.mapTarget.value = MapTarget.AtPlace(Place(pointName, "", it)) },
                 )
             }
+            composable(FAVORITES) {
+                val arrivals by vm.favoriteArrivals.collectAsStateWithLifecycle()
+                FavoritesScreen(
+                    favorites, arrivals, padding, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    onLine = { nav.navigate("line/${it.routeId}") }, onSearch = { nav.navigate(SEARCH) },
+                )
+            }
             composable(ROUTE) {
                 val request by vm.routeRequest.collectAsStateWithLifecycle()
                 val state by vm.routeState.collectAsStateWithLifecycle()
@@ -209,11 +242,13 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     vm.routeRequest.value?.let { vm.setRoute(if (origin) it.copy(from = place) else it.copy(to = place ?: it.to)) }
                     nav.popBackStack()
                 }
-                SearchScreen(
-                    query, results, padding, vm::setQuery, onBack = { nav.popBackStack() }, onLine = {},
-                    onStop = { choose(it.asPlace()) }, onPlace = { choose(it) }, onRetry = vm::retryPlaces,
-                    picking = true, onMyLocation = if (origin) ({ choose(null) }) else null,
-                )
+                CompositionLocalProvider(LocalStars provides null) {
+                    SearchScreen(
+                        query, results, padding, vm::setQuery, onBack = { nav.popBackStack() }, onLine = {},
+                        onStop = { choose(it.asPlace()) }, onPlace = { choose(it) }, onRetry = vm::retryPlaces,
+                        picking = true, onMyLocation = if (origin) ({ choose(null) }) else null,
+                    )
+                }
             }
             composable(SEARCH) {
                 val query by vm.queryText.collectAsStateWithLifecycle()
@@ -261,7 +296,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 ) { open(Intent(Intent.ACTION_VIEW, it.toUri())) }
             }
         }
-    }
+    } }
 }
 
 private fun NavHostController.openTab(route: String, restore: Boolean = true) {

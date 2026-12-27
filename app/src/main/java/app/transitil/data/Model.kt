@@ -65,6 +65,8 @@ data class LineRef(
     val mode: Mode,
     val agency: String,
     val description: String,
+    /** The same for every direction, and unlike [routeId] it survives a new timetable. Empty when unknown. */
+    val key: String = "",
 )
 
 data class LineStop(val stop: Stop, val minutesFromStart: Int)
@@ -79,6 +81,6 @@ data class LineDirection(
     val path: List<GeoPoint>,
 )
 
-data class Line(val number: String, val mode: Mode, val agency: String, val directions: List<LineDirection>)
+data class Line(val number: String, val mode: Mode, val agency: String, val directions: List<LineDirection>, val ref: LineRef? = null)
 
 data class Place(val name: String, val area: String, val point: GeoPoint)

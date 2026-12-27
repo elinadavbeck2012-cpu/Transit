@@ -1,5 +1,7 @@
 package app.transitil
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -7,10 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -28,15 +31,22 @@ import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.LiveState
 import app.transitil.data.Place
+import app.transitil.data.SavedLine
+import app.transitil.data.SavedStop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.Boarding
+import app.transitil.ui.FavoriteLine
+import app.transitil.ui.FavoriteStop
+import app.transitil.ui.FavoritesScreen
+import app.transitil.ui.FavoritesState
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
 import app.transitil.ui.LocalMapEnabled
+import app.transitil.ui.LocalStars
 import app.transitil.ui.MapScreen
 import app.transitil.ui.MapTarget
 import app.transitil.ui.NearbyState
@@ -47,10 +57,12 @@ import app.transitil.ui.RouteScreen
 import app.transitil.ui.RouteState
 import app.transitil.ui.SearchResults
 import app.transitil.ui.SearchScreen
+import app.transitil.ui.Stars
 import app.transitil.ui.StopDetails
 import app.transitil.ui.TransitTheme
 import app.transitil.ui.TripScreen
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +70,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.LocalDate
 
 /** Screens over the invented mini timetable. Pictures go to app/build/screens and are not committed. */
 @RunWith(RobolectricTestRunner::class)
@@ -282,5 +293,53 @@ class ScreensTest {
         state = AppUpdateState.Failed(release)
         compose.onNodeWithText("ניסיון נוסף").performClick()
         assertEquals(3, installs)
+    }
+
+    private val savedStops = nearby.take(2).map { FavoriteStop(SavedStop(it.stop.id, it.stop.code, it.stop.name, it.stop.city, 0), StopDetails(it.stop, it.lines)) } +
+        FavoriteStop(SavedStop(-1, 1, "תחנה שבוטלה", "", 0), null)
+    private val savedLines = nearby.flatMap { it.lines }.distinctBy { it.key }.take(3).map { FavoriteLine(SavedLine(it.key, it.number, it.mode, it.agency, it.description, 0), it) }
+
+    @Test fun favorites() {
+        var opened = 0
+        var unstarred = 0
+        val state = FavoritesState(savedStops, savedLines, true)
+        show("favorites") {
+            CompositionLocalProvider(LocalStars provides Stars(state.stopIds, state.lineKeys, { unstarred++ }, { unstarred++ })) {
+                FavoritesScreen(state, mapOf(100 to arrivals()), none, { opened++ }, { opened++ }, {})
+            }
+        }
+        compose.onNodeWithText("לא נמצא בלוח הזמנים הנוכחי").assertExists()
+        compose.onNodeWithContentDescription("הסרה מהמועדפים: " + nearby[0].stop.name).performClick()
+        assertEquals(1 to 0, unstarred to opened)
+        compose.onNodeWithText(nearby[0].stop.name).performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun favoritesEmptyAndLarge() = show("favorites-empty", font = 2f) { FavoritesScreen(FavoritesState(emptyList(), emptyList(), true), emptyMap(), none, {}, {}, {}) }
+
+    @Test fun homeWithStars() = show("home-stars", dark = false) {
+        CompositionLocalProvider(LocalStars provides Stars(setOf(nearby[0].stop.id), emptySet(), {}, {})) {
+            Home(NearbyState.Found(nearby), arrivals = mapOf(100 to arrivals()))
+        }
+    }
+
+    @Test fun homeWithStarsLarge() = show("home-stars-large", font = 2f) {
+        CompositionLocalProvider(LocalStars provides Stars(setOf(nearby[0].stop.id), emptySet(), {}, {})) { Home(NearbyState.Found(nearby)) }
+    }
+
+    @Test fun starsOnLineAndStop() {
+        val line = db.line(db.searchLines("5", null, 1).single().routeId)!!
+        val stars = Stars(setOf(nearby[0].stop.id), setOf(line.ref!!.key), {}, {})
+        show("line-stars") {
+            CompositionLocalProvider(LocalStars provides stars) {
+                Column {
+                    Box(Modifier.weight(1f)) { LineScreen(LineState.Found(line), true, null, none, onBack = {}, onStop = {}, onAbout = {}) }
+                    Box(Modifier.weight(1f)) {
+                        MapScreen(true, null, MapTarget.AtStop(nearby[0].stop.id), StopDetails(nearby[0].stop, nearby[0].lines), null, null, null, none, {}, {}, { _, _ -> }, {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("הסרה מהמועדפים: קו 5").assertExists()
     }
 }

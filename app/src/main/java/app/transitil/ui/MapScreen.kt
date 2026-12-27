@@ -99,7 +99,7 @@ fun MapScreen(
             MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
         }
         when {
-            stop != null -> Panel(stop.stop.name, stopSubtitle(stop.stop), onClosePanel, { onRoute(stop.stop.asPlace()) }) {
+            stop != null -> Panel(stop.stop.name, stopSubtitle(stop.stop), onClosePanel, { onRoute(stop.stop.asPlace()) }, { StopStar(stop.stop) }) {
                 if (stop.lines.isEmpty()) Text(stringResource(R.string.no_lines), Modifier.padding(16.dp))
                 else {
                     var allLines by rememberSaveable(stop.stop.id) { mutableStateOf(false) }
@@ -127,7 +127,7 @@ private fun PanelLabel(text: String) = Text(
 )
 
 @Composable
-private fun Panel(title: String, subtitle: String, onClose: () -> Unit, onRoute: () -> Unit, content: @Composable () -> Unit) {
+private fun Panel(title: String, subtitle: String, onClose: () -> Unit, onRoute: () -> Unit, star: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,6 +135,7 @@ private fun Panel(title: String, subtitle: String, onClose: () -> Unit, onRoute:
                     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                star()
                 Button(onRoute) { Text(stringResource(R.string.route_here)) }
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close)) }
             }

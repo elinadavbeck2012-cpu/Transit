@@ -102,6 +102,14 @@
     <string name="app_downloading">מוריד את הגרסה החדשה: %1$d%%</string>
     <string name="app_installing">אנדרואיד מבקש אישור להתקין את העדכון. בפעם הראשונה צריך גם לאשר התקנת אפליקציות מ-Transit.</string>
     <string name="app_failed">העדכון לא הושלם. הגרסה שבטלפון ממשיכה לעבוד.</string>
+    <string name="favorites">מועדפים</string>
+    <string name="favorites_empty">עוד אין מועדפים. לוחצים על הכוכב ליד תחנה או קו, והם יופיעו כאן.</string>
+    <string name="favorites_search">חיפוש תחנה או קו</string>
+    <string name="favorite_gone">לא נמצא בלוח הזמנים הנוכחי</string>
+    <string name="favorite_removed">הוסר מהמועדפים</string>
+    <string name="undo">ביטול ההסרה</string>
+    <string name="star_add">הוספה למועדפים: %1$s</string>
+    <string name="star_remove">הסרה מהמועדפים: %1$s</string>
     <string name="about_sources">מקורות</string>
     <string name="about_source_gtfs">תחנות, קווים ולוחות זמנים: משרד התחבורה</string>
     <string name="about_source_live">זמן אמת: israel-public-transport-api, שירות לא רשמי</string>

@@ -2,6 +2,8 @@
 agp = "9.5.3"
 kotlin = "2.5.0"
 roborazzi = "1.84.0"
+room = "2.8.5"
+ksp = "2.3.16"
 
 [libraries]
 compose-bom = "androidx.compose:compose-bom:2026.12.00"
@@ -14,6 +16,8 @@ navigation-compose = "androidx.navigation:navigation-compose:2.10.2"
 lifecycle-viewmodel-compose = "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1"
 lifecycle-runtime-compose = "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
 core-ktx = "androidx.core:core-ktx:1.20.0"
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 work-runtime = "androidx.work:work-runtime:2.12.0"
 coroutines-android = "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
 coroutines-test = "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0"
@@ -31,5 +35,6 @@ uiautomator = "androidx.test.uiautomator:uiautomator:2.3.0"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

@@ -157,6 +157,7 @@ fun StopRow(stop: Stop, onClick: () -> Unit, meters: Int? = null, lines: List<Li
                 Text(stopSubtitle(stop), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (meters != null) Text(distanceText(meters), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            StopStar(stop)
         }
         val numbers = lines.map { it.number to it.mode }.distinct()
         if (arrivals != null && arrivals.arrivals.isNotEmpty()) {
@@ -187,5 +188,6 @@ fun LineRow(line: LineRef, description: String, onClick: () -> Unit) {
             Text(description, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(line.agency, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        LineStar(line)
     }
 }

@@ -143,6 +143,18 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             .sortedWith(compareBy({ it.mode != Mode.RAIL }, { leadingNumber(it.number) }, { it.number }, { it.description }))
     }
 
+    /** The line with this [LineRef.key], or null when it is not in this timetable. */
+    fun lineByKey(key: String): LineRef? {
+        val (licence, a, b) = key.split("|", limit = 3).takeIf { it.size == 3 } ?: return null
+        val found = if (licence.isEmpty()) db.list("$ROUTE where r.origin = ? and r.dest = ? order by r.id limit 1", a, b) { it.lineRef() }
+        else db.list("$ROUTE where r.line = ? and r.num = ? and a.name = ? order by r.id limit 1", licence.toIntOrNull() ?: return null, a, b) { it.lineRef() }
+        return found.firstOrNull()
+    }
+
+    /** A saved stop. The number on its sign finds it if the Ministry gave it a new id. */
+    fun savedStop(id: Int, code: Int?): Stop? = stop(id)?.takeIf { code == null || it.code == code }
+        ?: code?.let { db.list("$STOP where code = ? and kind >= 0 order by parent is not null, id limit 1", it) { c -> c.stop() }.firstOrNull() }
+
     fun platforms(stationId: Int): Set<Int> = db.list("select id from stop where parent = ?", stationId) { it.getInt(0) }.toSet()
     private fun withPlatforms(stopId: Int) = platforms(stopId) + stopId
 
@@ -257,7 +269,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
                 path = c.shape?.let(::path).orEmpty(),
             )
         }
-        return if (directions.isEmpty()) null else Line(line.number, line.mode, line.agency, directions)
+        return if (directions.isEmpty()) null else Line(line.number, line.mode, line.agency, directions, line)
     }
 
     fun close() = db.close()
@@ -279,6 +291,9 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
         mode = Mode.of(getInt(4)),
         agency = getString(5),
         description = describeEnds(getString(2), getString(3)),
+        // Trains have neither a number nor a licence, so their ends stand for them.
+        key = if (isNull(7) || getString(1).isEmpty()) listOf("", getString(2), getString(3)).joinToString("|")
+        else listOf(getString(7), getString(1), getString(5)).joinToString("|"),
     )
 
     companion object {

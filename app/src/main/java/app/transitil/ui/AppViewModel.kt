@@ -13,12 +13,17 @@ import app.transitil.data.Line
 import app.transitil.data.LineRef
 import app.transitil.data.Mode
 import app.transitil.data.Place
+import app.transitil.data.SavedLine
+import app.transitil.data.SavedStop
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableDb
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.data.arrangeItineraries
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -42,9 +47,6 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.time.Instant
-import java.time.LocalDate
 
 data class NearbyStop(val stop: Stop, val meters: Int, val lines: List<LineRef>)
 
@@ -89,6 +91,16 @@ sealed interface MapTarget {
 
 /** [members] are the platforms when the stop is a station. */
 data class StopDetails(val stop: Stop, val lines: List<LineRef>, val members: Set<Int> = emptySet())
+
+/** [details] is null when the stop is not in the timetable. */
+data class FavoriteStop(val saved: SavedStop, val details: StopDetails?)
+data class FavoriteLine(val saved: SavedLine, val line: LineRef?)
+
+/** [matched] is false while there is no timetable to look in, when nothing can be said about what is missing. */
+data class FavoritesState(val stops: List<FavoriteStop>, val lines: List<FavoriteLine>, val matched: Boolean) {
+    val stopIds = stops.flatMapTo(HashSet()) { listOfNotNull(it.saved.id, it.details?.stop?.id) }
+    val lineKeys = lines.mapTo(HashSet()) { it.saved.key }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class AppViewModel(private val services: Services) : ViewModel() {
@@ -274,6 +286,62 @@ class AppViewModel(private val services: Services) : ViewModel() {
             else combine(ids.map { arrivalsAt(it, watchRoutes) }) { list ->
                 ids.zip(list).mapNotNull { (id, a) -> a?.let { id to it } }.toMap()
             }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
+
+    // Favourites. They come back from the phone's storage at every start, and are matched to the timetable of the day.
+
+    val favorites: StateFlow<FavoritesState?> = combine(services.favorites.stops(), services.favorites.lines(), timetable) { stops, lines, state ->
+        val db = (state as? TimetableState.Ready)?.db
+        FavoritesState(
+            stops.map { s -> FavoriteStop(s, db?.savedStop(s.id, s.code)?.let { StopDetails(it, db.linesAt(it.id)) }) },
+            lines.map { l -> FavoriteLine(l, db?.lineByKey(l.key)) },
+            matched = db != null,
+        )
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The last favourite that was removed, until it is put back or forgotten. */
+    val removed = MutableStateFlow<Any?>(null)
+
+    fun toggleStop(stop: Stop) = viewModelScope.launch(Dispatchers.IO) {
+        val id = stop.parent ?: stop.id
+        val saved = favorites.value?.stops?.firstOrNull { it.saved.id == id || it.details?.stop?.id == id }?.saved
+        if (saved != null) {
+            services.favorites.removeStop(saved.id)
+            removed.value = saved
+        } else {
+            // A platform is saved as its station, because that is what opens.
+            val whole = (timetable.value as? TimetableState.Ready)?.db?.station(stop.id) ?: stop
+            services.favorites.add(SavedStop(whole.id, whole.code, whole.name, whole.city, System.currentTimeMillis()))
+        }
+    }
+
+    fun toggleLine(line: LineRef) = viewModelScope.launch(Dispatchers.IO) {
+        val saved = favorites.value?.lines?.firstOrNull { it.saved.key == line.key }?.saved
+        if (saved != null) {
+            services.favorites.removeLine(saved.key)
+            removed.value = saved
+        } else {
+            // In a stop's list the text is one direction. The favourite is the whole line.
+            val whole = (timetable.value as? TimetableState.Ready)?.db?.lineByKey(line.key) ?: line
+            services.favorites.add(SavedLine(whole.key, whole.number, whole.mode, whole.agency, whole.description, System.currentTimeMillis()))
+        }
+    }
+
+    fun putBack(item: Any) = viewModelScope.launch(Dispatchers.IO) {
+        when (item) {
+            is SavedStop -> services.favorites.add(item)
+            is SavedLine -> services.favorites.add(item)
+        }
+    }
+
+    /** Arrivals at the first favourites. More would come close to the limit of the live source. */
+    val favoriteArrivals: StateFlow<Map<Int, StopArrivals>> = favorites
+        .map { state -> state?.stops.orEmpty().mapNotNull { it.details?.stop?.id }.take(4) }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptyMap())
+            else combine(ids.map { arrivalsAt(it, false) }) { list -> list.filterNotNull().associateBy { it.stopId } }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
 

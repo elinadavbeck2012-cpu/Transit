@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.ksp)
 }
 
 // Signing values come from the environment only. See docs/signing.md.
@@ -59,6 +60,9 @@ android {
     lint { abortOnError = true; checkDependencies = false }
 }
 
+// Every version of the favourites database is kept, so that updates can be tested against the old ones.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -68,6 +72,8 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.core.ktx)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
     implementation(libs.work.runtime)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)

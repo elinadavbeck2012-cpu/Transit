@@ -91,6 +91,7 @@ fun LineScreen(
                 Text(stringResource(R.string.towards, direction.headsign), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 Text(line.agency, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            line.ref?.let { LineStar(it) }
             if (line.directions.size > 1) TextButton({ index = (index + 1) % line.directions.size }, Modifier.heightIn(min = 48.dp)) {
                 Icon(painterResource(R.drawable.ic_swap), stringResource(R.string.change_direction))
             }
@@ -208,5 +209,6 @@ private fun StopOnLine(stop: Stop, minutes: Int?, ahead: Int?, first: Boolean, l
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (minutes != null) Text(stringResource(R.string.line_minutes, minutes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StopStar(stop)
     }
 }
