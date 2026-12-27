@@ -4,6 +4,8 @@ import app.transitil.data.GeoPoint
 import app.transitil.data.IsraelZone
 import app.transitil.data.TimetableState
 import app.transitil.data.TimetableStore
+import app.transitil.data.mergeArrivals
+import app.transitil.data.parseLive
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -13,6 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 import java.time.LocalDate
 
 /** Runs over the Ministry timetable that goes into the APK. Skipped when it has not been built. */
@@ -44,6 +47,21 @@ class RealTimetableTest {
         println("REAL $rail " + db.linesAt(rail.first().id).map { it.description })
         val line = timed("line") { db.line(db.linesAt(code.first().id).first().routeId)!! }
         println("REAL ${line.number} " + line.directions.map { "${it.headsign} ${it.stops.size} stops ${it.path.size} points" })
+        val now = java.time.Instant.now()
+        println("REAL " + timed("upcoming") { db.upcoming(code.first().id, now) }.size)
+        for (big in listOf("13907", "21256", "17038")) {
+            val stop = db.searchStops(big, null, 1).first()
+            println("REAL ${stop.name} " + timed("upcoming $big") { db.upcoming(db.station(stop.id)!!.id, now) }.size)
+        }
+        // Answers of the live service, saved by hand as <stop number>.json.
+        System.getenv("TRANSIT_LIVE_DIR")?.let(::File)?.listFiles { f -> f.name.matches(Regex("\\d+\\.json")) }?.forEach { file ->
+            val at = java.time.LocalDateTime.parse(org.json.JSONObject(file.readText()).getString("response_time")).atZone(IsraelZone).toInstant()
+            val stop = db.station(db.searchStops(file.nameWithoutExtension, null, 1).first().id)!!
+            val live = parseLive(file.readText(), at)
+            val merged = mergeArrivals(db.upcoming(stop.id, at), live, at)
+            println("REAL ${stop.name}: ${live.vehicles.size} vehicles, live ${merged.count { it.isLive }}, of them in timetable ${merged.count { it.isLive && it.delayMinutes != null }}")
+            merged.take(9).forEach { println("REAL   ${it.line.number} ${it.line.description} ${it.time.atZone(IsraelZone).toLocalTime()} ${it.status} ${it.delayMinutes}") }
+        }
         println("REAL geojson " + timed("geojson") { db.stopsGeoJson() }.length)
     }
 }

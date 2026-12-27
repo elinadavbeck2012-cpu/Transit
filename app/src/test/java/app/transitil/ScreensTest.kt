@@ -7,15 +7,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import app.transitil.data.Arrival
+import app.transitil.data.ArrivalStatus
 import app.transitil.data.GeoPoint
+import app.transitil.data.LiveState
 import app.transitil.data.Place
+import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.ui.AboutScreen
+import app.transitil.ui.Boarding
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
@@ -60,12 +66,12 @@ class ScreensTest {
     }
 
     @Composable private fun Home(state: NearbyState, timetable: TimetableState = TimetableState.Ready(db), blocked: Boolean = false,
-        today: LocalDate = LocalDate.of(2027, 1, 5), ask: () -> Unit = {}, download: () -> Unit = {}) =
-        HomeScreen(timetable, state, false, blocked, none, {}, {}, {}, ask, {}, {}, download, today)
+        arrivals: Map<Int, StopArrivals> = emptyMap(), today: LocalDate = LocalDate.of(2027, 1, 5), ask: () -> Unit = {}, download: () -> Unit = {}) =
+        HomeScreen(timetable, state, arrivals, false, blocked, none, {}, {}, {}, ask, {}, {}, download, today)
 
-    @Test fun home() = show("home") { Home(NearbyState.Found(nearby)) }
-    @Test fun homeLight() = show("home-light", dark = false) { Home(NearbyState.Found(nearby)) }
-    @Test fun homeLargeText() = show("home-large", font = 2f) { Home(NearbyState.Found(nearby)) }
+    @Test fun home() = show("home") { Home(NearbyState.Found(nearby), arrivals = mapOf(100 to arrivals())) }
+    @Test fun homeLight() = show("home-light", dark = false) { Home(NearbyState.Found(nearby), arrivals = mapOf(100 to arrivals())) }
+    @Test fun homeLargeText() = show("home-large", font = 2f) { Home(NearbyState.Found(nearby), arrivals = mapOf(100 to arrivals())) }
 
     @Test fun homeWithoutPermission() {
         var asked = 0
@@ -105,18 +111,71 @@ class ScreensTest {
         compose.onNodeWithText("לא נמצאו תוצאות", substring = true).assertIsDisplayed()
     }
 
-    @Test fun stopPanel() = show("stop") {
-        MapScreen(true, null, MapTarget.AtStop(100), StopDetails(db.stop(100)!!, db.linesAt(100)), null, null, none, {}, {}, {}, {}, {}, {})
+    private val now = at("2027-01-05T07:58")
+
+    /** One of each state, all invented. */
+    private fun arrivals(live: LiveState = LiveState.OK, withLive: Boolean = true): StopArrivals {
+        val line = db.linesAt(100).first()
+        fun one(minutes: Long, status: ArrivalStatus, delay: Int? = null) = Arrival(line, now.plusSeconds(minutes * 60 + 5), status, now, delay)
+        return StopArrivals(
+            100, if (withLive) listOf(
+                one(0, ArrivalStatus.ON_TIME, 0), one(4, ArrivalStatus.LATE, 5), one(8, ArrivalStatus.OFF_ROUTE, 1),
+                one(17, ArrivalStatus.SCHEDULED), one(26, ArrivalStatus.ON_TIME, -3), one(1100, ArrivalStatus.SCHEDULED),
+            ) else listOf(one(17, ArrivalStatus.SCHEDULED)), live, if (withLive) now.minusSeconds(12) else null, now,
+        )
+    }
+
+    @Composable private fun Stop(dark: Boolean, state: StopArrivals, onLine: (Int?) -> Unit = {}, onRefresh: () -> Unit = {}) = MapScreen(
+        dark, null, MapTarget.AtStop(100), StopDetails(db.stop(100)!!, db.linesAt(100)), state, null, null, none,
+        {}, {}, { _, stop -> onLine(stop) }, onRefresh, {}, {}, {},
+    )
+
+    @Test fun stopPanel() {
+        var opened: Int? = null
+        var refreshed = 0
+        show("stop") { Stop(true, arrivals(), { opened = it }, { refreshed++ }) }
+        compose.onNodeWithText("זמן אמת נבדק לפני 10 שנ׳").assertIsDisplayed()
+        compose.onNodeWithText("זמן אמת · מתעכב, איחור של 5 דק׳").assertIsDisplayed()
+        compose.onNodeWithText("רענון").performClick()
+        assertEquals(1, refreshed)
+        compose.onNodeWithText("זמן אמת · בזמן").performClick()
+        assertEquals(100, opened)
+        compose.onNodeWithText("כל הקווים").performClick()
+        compose.onNodeWithContentDescription("קו 5א").assertExists()
+    }
+
+    @Test fun stopPanelLight() = show("stop-light", dark = false) { Stop(false, arrivals()) }
+
+    @Test fun stopPanelWithoutLive() {
+        show("stop-offline") { Stop(true, arrivals(LiveState.UNAVAILABLE, false)) }
+        compose.onNodeWithText("אין זמן אמת כרגע. הזמנים לפי לוח הזמנים.").assertIsDisplayed()
+        compose.onNodeWithText("לפי לוח זמנים").assertIsDisplayed()
     }
 
     @Test fun placePanel() = show("place", dark = false) {
-        MapScreen(false, null, MapTarget.AtPlace(Place("אלף 10", "דוגמה", here)), null, nearby, null, none, {}, {}, {}, {}, {}, {})
+        MapScreen(false, null, MapTarget.AtPlace(Place("אלף 10", "דוגמה", here)), null, null, nearby, null, none, {}, {}, { _, _ -> }, {}, {}, {}, {})
     }
 
     @Test fun line() {
-        show("line") { LineScreen(LineState.Found(db.line(10)!!), true, null, none, {}, {}, {}) }
+        show("line") { LineScreen(LineState.Found(db.line(10)!!), true, null, none, onBack = {}, onStop = {}, onAbout = {}) }
         compose.onNodeWithText("לכיוון דוגמה, בית").assertIsDisplayed()
         compose.onNodeWithText("אמצע", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun lineFromStop() {
+        show("line-from-stop", dark = false) {
+            LineScreen(
+                LineState.Found(db.line(10)!!), false, null, none, Boarding(setOf(100), arrivals()), { d, s, r -> db.timesOn(d, s, r) },
+                LocalDate.of(2027, 1, 7), {}, {}, {},
+            )
+        }
+        compose.onNodeWithText("התחנה שלך").assertIsDisplayed()
+        compose.onNodeWithText("בעוד 2 תחנות").assertIsDisplayed()
+        compose.onNodeWithText("לוח זמנים").performClick()
+        compose.onRoot().captureRoboImage("build/screens/line-timetable.png")
+        compose.onNodeWithText("01:10", substring = true).assertExists()
+        compose.onNodeWithText("שבת").performClick()
+        compose.onNodeWithText("אין נסיעות של הקו ביום הזה.").assertExists()
     }
 
     @Test fun about() = show("about") { AboutScreen(TimetableState.Ready(db), false, UpdateResult.UNAVAILABLE, none, {}, {}, {}) }

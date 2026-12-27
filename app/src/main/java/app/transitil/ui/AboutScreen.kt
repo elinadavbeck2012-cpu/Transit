@@ -75,6 +75,7 @@ fun AboutScreen(
             }
             Section(stringResource(R.string.about_sources)) {
                 Link(stringResource(R.string.about_source_gtfs), "https://www.gov.il/he/pages/gtfs_general_transit_feed_specifications", onLink)
+                Link(stringResource(R.string.about_source_live), "https://github.com/benyaming/israel-public-transport-api", onLink)
                 Link(stringResource(R.string.about_source_places), "https://transitous.org/sources/", onLink)
                 Link(stringResource(R.string.about_source_map), "https://openfreemap.org/", onLink)
                 Link(stringResource(R.string.about_source_osm), "https://www.openstreetmap.org/copyright", onLink)

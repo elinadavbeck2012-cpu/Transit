@@ -19,6 +19,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,6 +44,7 @@ import androidx.navigation.navArgument
 import app.transitil.data.TimetableState
 import app.transitil.ui.AboutScreen
 import app.transitil.ui.AppViewModel
+import app.transitil.ui.Boarding
 import app.transitil.ui.HomeScreen
 import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
@@ -115,8 +117,9 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         NavHost(nav, HOME) {
             composable(HOME) {
                 val nearby by vm.nearby.collectAsStateWithLifecycle()
+                val arrivals by vm.nearbyArrivals.collectAsStateWithLifecycle()
                 HomeScreen(
-                    timetable, nearby, updating, denied, padding,
+                    timetable, nearby, arrivals, updating, denied, padding,
                     onSearch = { nav.navigate(SEARCH) }, onAbout = { nav.navigate(ABOUT) },
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
@@ -129,11 +132,13 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 val nearPlace by vm.stopsNearPlace.collectAsStateWithLifecycle()
                 val me by vm.location.collectAsStateWithLifecycle()
                 val nearby by vm.nearby.collectAsStateWithLifecycle()
+                val arrivals by vm.stopArrivals.collectAsStateWithLifecycle()
                 MapScreen(
-                    dark, stops, target, details, nearPlace, me, padding,
+                    dark, stops, target, details, arrivals, nearPlace, me, padding,
                     onSearch = { nav.navigate(SEARCH) },
                     onStop = { vm.mapTarget.value = MapTarget.AtStop(it) },
-                    onLine = { nav.navigate("line/${it.routeId}") },
+                    onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=${stop ?: -1}") },
+                    onRefresh = vm::refreshArrivals,
                     onClosePanel = { vm.mapTarget.value = null },
                     onLocate = {
                         when (nearby) {
@@ -158,8 +163,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onRetry = vm::retryPlaces,
                 )
             }
-            composable("line/{route}", listOf(navArgument("route") { type = NavType.IntType })) { entry ->
+            composable("line/{route}?stop={stop}", listOf(
+                navArgument("route") { type = NavType.IntType },
+                navArgument("stop") { type = NavType.IntType; defaultValue = -1 },
+            )) { entry ->
                 val id = entry.arguments?.getInt("route") ?: 0
+                val chosen = entry.arguments?.getInt("stop")?.takeIf { it >= 0 }
                 val state by produceState<LineState>(LineState.Loading, id, timetable) {
                     value = when (timetable) {
                         TimetableState.Loading -> LineState.Loading
@@ -168,7 +177,14 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     }
                 }
                 val me by vm.location.collectAsStateWithLifecycle()
-                LineScreen(state, dark, me, padding, { nav.popBackStack() }, { showOnMap(MapTarget.AtStop(it.id)) }, { nav.navigate(ABOUT) })
+                val arrivals by vm.lineArrivals.collectAsStateWithLifecycle()
+                LaunchedEffect(chosen) { vm.setLineStop(chosen) }
+                LineScreen(
+                    state, dark, me, padding,
+                    Boarding(setOfNotNull(chosen), arrivals?.takeIf { it.stopId == chosen }), vm::lineTimes,
+                    onBack = { nav.popBackStack() }, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    onAbout = { nav.navigate(ABOUT) }, onRefresh = vm::refreshArrivals,
+                )
             }
             composable(ABOUT) {
                 val result by vm.updateResult.collectAsStateWithLifecycle()

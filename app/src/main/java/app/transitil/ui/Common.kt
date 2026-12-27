@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,6 +37,7 @@ import app.transitil.R
 import app.transitil.data.LineRef
 import app.transitil.data.Mode
 import app.transitil.data.Stop
+import app.transitil.data.StopArrivals
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -117,9 +119,17 @@ fun stopSubtitle(stop: Stop): String = listOfNotNull(
     stop.platform.ifEmpty { null }?.let { stringResource(R.string.platform, isolate(it)) },
 ).joinToString(" · ")
 
+/** A row of choices of which exactly one is on. */
+@Composable
+fun Tabs(labels: List<Int>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) = Row(
+    modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    labels.forEachIndexed { i, label -> FilterChip(i == selected, { onSelect(i) }, { Text(stringResource(label)) }) }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StopRow(stop: Stop, onClick: () -> Unit, meters: Int? = null, lines: List<LineRef> = emptyList()) {
+fun StopRow(stop: Stop, onClick: () -> Unit, meters: Int? = null, lines: List<LineRef> = emptyList(), arrivals: StopArrivals? = null) {
     Column(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,7 +143,12 @@ fun StopRow(stop: Stop, onClick: () -> Unit, meters: Int? = null, lines: List<Li
             if (meters != null) Text(distanceText(meters), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val numbers = lines.map { it.number to it.mode }.distinct()
-        if (numbers.isNotEmpty()) FlowRow(
+        if (arrivals != null && arrivals.arrivals.isNotEmpty()) {
+            Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                arrivals.arrivals.take(3).forEach { NextArrival(it, arrivals.now) }
+                LiveNote(arrivals)
+            }
+        } else if (numbers.isNotEmpty()) FlowRow(
             Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             numbers.take(MAX_BADGES).forEach { (n, m) -> LineBadge(n, m) }

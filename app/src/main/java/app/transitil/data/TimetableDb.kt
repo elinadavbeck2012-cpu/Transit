@@ -3,12 +3,16 @@ package app.transitil.data
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.cos
 
 val IsraelZone: ZoneId = ZoneId.of("Asia/Jerusalem")
+
+/** GTFS counts seconds from twelve hours before noon, which differs from midnight on the days the clock changes. */
+fun serviceDayStart(date: LocalDate): Instant = date.atTime(12, 0).atZone(IsraelZone).toInstant().minusSeconds(12 * 3600)
 
 data class TimetableInfo(val builtAt: String, val validFrom: LocalDate, val validTo: LocalDate) {
     fun isExpired(today: LocalDate) = today > validTo
@@ -50,6 +54,9 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
     }
 
     fun stop(id: Int): Stop? = db.list("$STOP where id = ?", id) { it.stop() }.firstOrNull()
+
+    /** The stop, or its station when it is a platform. */
+    fun station(id: Int): Stop? = stop(id)?.let { s -> s.parent?.let(::stop) ?: s }
 
     fun nearby(point: GeoPoint, limit: Int, radiusMeters: Int = 1500): List<Stop> {
         val dLat = radiusMeters / 110_574.0
@@ -122,8 +129,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
 
     /** Lines that can be boarded at a stop, including every platform of a station. */
     fun linesAt(stopId: Int): List<LineRef> {
-        val ids = listOf(stopId) + db.list("select id from stop where parent = ?", stopId) { it.getInt(0) }
-        val marks = ids.joinToString(",")
+        val marks = withPlatforms(stopId).joinToString(",")
         return db.list(
             "select r.id, r.num, r.origin, r.dest, r.type, a.name, p.headsign, r.line, sp.stop, p.stops " +
                 "from stop_pattern sp join pattern p on p.id = sp.pattern join route r on r.id = p.route " +
@@ -136,6 +142,76 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             .distinctBy { Triple(it.number, it.agency, it.description) }
             .sortedWith(compareBy({ it.mode != Mode.RAIL }, { leadingNumber(it.number) }, { it.number }, { it.description }))
     }
+
+    fun platforms(stationId: Int): Set<Int> = db.list("select id from stop where parent = ?", stationId) { it.getInt(0) }.toSet()
+    private fun withPlatforms(stopId: Int) = platforms(stopId) + stopId
+
+    /** A pattern calling at a stop, [offset] seconds after its first stop. */
+    private class Call(val line: LineRef, val shape: Int?, val offset: Int, val platform: String, val canBoard: Boolean)
+
+    private fun callsAt(stopId: Int, routes: Set<Int>?): Map<Int, List<Call>> {
+        val filter = if (routes == null) "" else " and p.route in (${routes.joinToString(",")})"
+        return db.list(
+            "select r.id, r.num, r.origin, r.dest, r.type, a.name, p.headsign, r.line, sp.stop, p.stops, p.id, p.shape, s.platform " +
+                "from stop_pattern sp join pattern p on p.id = sp.pattern join route r on r.id = p.route " +
+                "join agency a on a.id = r.agency join stop s on s.id = sp.stop where sp.stop in (${withPlatforms(stopId).joinToString(",")})$filter",
+        ) { c ->
+            val line = c.lineRef().copy(description = headsignText(c.getString(6), c.getString(3), Mode.of(c.getInt(4))))
+            val shape = if (c.isNull(11)) null else c.getInt(11)
+            val stop = c.getInt(8)
+            val platform = c.getString(12)
+            c.getInt(10) to decodePatternStops(c.getBlob(9)).filter { it.stopId == stop }.map { Call(line, shape, it.offset, platform, it.canBoard) }
+        }.filter { it.second.isNotEmpty() }.groupBy({ it.first }, { it.second }).mapValues { it.value.flatten() }
+    }
+
+    /** Calls made by the trips of one service day that start between [low] and [high] seconds into it. */
+    private fun departuresOn(day: LocalDate, calls: Map<Int, List<Call>>, low: Int, high: Int): List<Departure> {
+        val start = serviceDayStart(day)
+        val number = day.format(DateTimeFormatter.BASIC_ISO_DATE).toInt()
+        return calls.keys.chunked(800).flatMap { patterns ->
+            db.list(
+                "select t.pattern, t.start from trip t join service v on v.id = t.service where t.pattern in (${patterns.joinToString(",")}) " +
+                    "and t.start between ? and ? and (v.days >> ?) & 1 and v.start <= ? and v.end >= ?",
+                low, high, day.dayOfWeek.value % 7, number, number,
+            ) { it.getInt(0) to it.getInt(1) }
+        }.flatMap { (pattern, seconds) ->
+            val tripStart = start.plusSeconds(seconds.toLong())
+            calls.getValue(pattern).map { Departure(it.line, tripStart, tripStart.plusSeconds(it.offset.toLong()), it.shape, it.platform, it.canBoard) }
+        }
+    }
+
+    /** Trips that call at a stop or any platform of a station, with [from] <= time < [until]. Some only let people off. */
+    fun departures(stopId: Int, from: Instant, until: Instant): List<Departure> {
+        val calls = callsAt(stopId, null)
+        if (calls.isEmpty()) return emptyList()
+        val longest = calls.values.maxOf { list -> list.maxOf { it.offset } }
+        // Trips that run after midnight belong to the service day before, and long ones may have started then.
+        return generateSequence(from.atZone(IsraelZone).toLocalDate().minusDays(2)) { it.plusDays(1) }
+            .takeWhile { serviceDayStart(it) < until }
+            .flatMap { day ->
+                val start = serviceDayStart(day).epochSecond
+                departuresOn(day, calls, (from.epochSecond - start - longest).toInt(), (until.epochSecond - start).toInt())
+            }
+            .filter { it.time >= from && it.time < until }
+            .distinctBy { Triple(it.line.routeId, it.tripStart, it.time) }.sortedBy { it.time }.toList()
+    }
+
+    /**
+     * What to show at a stop now. Reaches back two hours, because a late vehicle must still find its trip,
+     * and two days ahead when little is left today, as before Shabbat.
+     */
+    fun upcoming(stopId: Int, now: Instant): List<Departure> {
+        val soon = departures(stopId, now.minusSeconds(2 * 3600), now.plusSeconds(3 * 3600))
+        if (soon.count { it.time >= now && it.canBoard } >= 5) return soon
+        val ahead = departures(stopId, now.plusSeconds(3 * 3600), now.plusSeconds(60 * 3600))
+        return soon + ahead.filter { it.canBoard }.take(15)
+    }
+
+    /** Times of a line at a stop on one service day. Buses after midnight are listed under the day before, as the Ministry does. */
+    fun timesOn(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> =
+        departuresOn(date, callsAt(stopId, routes), 0, 48 * 3600).filter { it.canBoard }.map { it.time }.distinct().sorted()
+
+    fun path(shapeId: Int): List<GeoPoint> = db.list("select points from shape where id = ?", shapeId) { decodeShape(it.getBlob(0)) }.firstOrNull().orEmpty()
 
     /** Every direction of the line that [routeId] belongs to; the busiest pattern stands for each. */
     fun line(routeId: Int): Line? {
@@ -161,9 +237,10 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             }.associateBy { it.id }
             LineDirection(
                 routeId = c.route,
+                routeIds = all.filter { it.dir == c.dir }.mapTo(HashSet()) { it.route },
                 headsign = headsignText(c.headsign, c.dest, line.mode),
                 stops = pattern.mapNotNull { p -> byId[p.stopId]?.let { LineStop(it, p.offset / 60) } },
-                path = c.shape?.let { id -> db.list("select points from shape where id = ?", id) { decodeShape(it.getBlob(0)) }.firstOrNull() }.orEmpty(),
+                path = c.shape?.let(::path).orEmpty(),
             )
         }
         return if (directions.isEmpty()) null else Line(line.number, line.mode, line.agency, directions)
@@ -179,6 +256,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
         platform = getString(4),
         point = GeoPoint(getInt(5) / 1e6, getInt(6) / 1e6),
         mode = Mode.of(getInt(7)),
+        parent = if (isNull(8)) null else getInt(8),
     )
 
     private fun Cursor.lineRef() = LineRef(
@@ -191,7 +269,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
 
     companion object {
         const val SCHEMA = 1
-        private const val STOP = "select id, code, name, city, platform, lat, lon, kind from stop"
+        private const val STOP = "select id, code, name, city, platform, lat, lon, kind, parent from stop"
         private const val ROUTE =
             "select r.id, r.num, r.origin, r.dest, r.type, a.name, null, r.line from route r join agency a on a.id = r.agency"
 

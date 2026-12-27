@@ -1,7 +1,9 @@
 package app.transitil
 
 import android.app.Application
+import app.transitil.data.GinzburgRealtime
 import app.transitil.data.PlaceSearch
+import app.transitil.data.RealtimeSource
 import app.transitil.data.TimetableStore
 import app.transitil.data.TimetableUpdateWorker
 import app.transitil.data.TransitousPlaceSearch
@@ -20,6 +22,7 @@ interface Services {
     val timetable: TimetableStore
     val places: PlaceSearch
     val location: LocationSource
+    val realtime: RealtimeSource
 }
 
 open class TransitApp : Application() {
@@ -48,6 +51,10 @@ open class TransitApp : Application() {
             override val timetable = TimetableStore(this@TransitApp, http, "$REPOSITORY/releases/download/timetable".toHttpUrl())
             override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
             override val location = AndroidLocationSource(this@TransitApp)
+            // An answer that takes longer is of no use to someone at a stop.
+            override val realtime = GinzburgRealtime(
+                http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build(), "https://api.ginzburg.io/il_transport".toHttpUrl(),
+            )
         }
     }
 

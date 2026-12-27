@@ -39,6 +39,7 @@ import app.transitil.R
 import app.transitil.data.GeoPoint
 import app.transitil.data.LineRef
 import app.transitil.data.Stop
+import app.transitil.data.StopArrivals
 
 @Composable
 fun MapScreen(
@@ -46,12 +47,14 @@ fun MapScreen(
     stopsGeoJson: String?,
     target: MapTarget?,
     details: StopDetails?,
+    arrivals: StopArrivals?,
     nearPlace: List<NearbyStop>?,
     me: GeoPoint?,
     padding: PaddingValues,
     onSearch: () -> Unit,
     onStop: (Int) -> Unit,
-    onLine: (LineRef) -> Unit,
+    onLine: (LineRef, Int?) -> Unit,
+    onRefresh: () -> Unit,
     onClosePanel: () -> Unit,
     onLocate: () -> Unit,
     onAbout: () -> Unit,
@@ -59,7 +62,7 @@ fun MapScreen(
     var locateTaps by rememberSaveable { mutableIntStateOf(0) }
     var offline by rememberSaveable { mutableStateOf(false) }
     var attempt by rememberSaveable { mutableIntStateOf(0) }
-    val stop = (target as? MapTarget.AtStop)?.let { t -> details?.takeIf { it.stop.id == t.stopId } }
+    val stop = (target as? MapTarget.AtStop)?.let { t -> details?.takeIf { it.stop.id == t.stopId || it.members.contains(t.stopId) } }
     val place = (target as? MapTarget.AtPlace)?.place
     val camera = when {
         stop != null -> CameraTarget(listOf(stop.stop.point), 16.0, "stop-${stop.stop.id}")
@@ -95,8 +98,10 @@ fun MapScreen(
             stop != null -> Panel(stop.stop.name, stopSubtitle(stop.stop), onClosePanel) {
                 if (stop.lines.isEmpty()) Text(stringResource(R.string.no_lines), Modifier.padding(16.dp))
                 else {
-                    PanelLabel(stringResource(R.string.lines_here))
-                    stop.lines.forEach { LineRow(it, stringResource(R.string.towards, it.description)) { onLine(it) } }
+                    var allLines by rememberSaveable(stop.stop.id) { mutableStateOf(false) }
+                    Tabs(listOf(R.string.arrivals, R.string.all_lines), if (allLines) 1 else 0) { allLines = it == 1 }
+                    if (allLines) stop.lines.forEach { LineRow(it, stringResource(R.string.towards, it.description)) { onLine(it, stop.stop.id) } }
+                    else ArrivalList(arrivals?.takeIf { it.stopId == stop.stop.id }, onRefresh) { onLine(it.line, stop.stop.id) }
                 }
             }
             place != null -> Panel(place.name, place.area, onClosePanel) {
@@ -120,7 +125,7 @@ private fun PanelLabel(text: String) = Text(
 @Composable
 private fun Panel(title: String, subtitle: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)

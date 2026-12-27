@@ -3,11 +3,13 @@ package app.transitil.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.transitil.Services
+import app.transitil.data.ArrivalsWatcher
 import app.transitil.data.GeoPoint
 import app.transitil.data.Line
 import app.transitil.data.LineRef
 import app.transitil.data.Place
 import app.transitil.data.Stop
+import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableDb
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
@@ -15,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,11 +28,14 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
 
 data class NearbyStop(val stop: Stop, val meters: Int, val lines: List<LineRef>)
 
@@ -57,7 +64,8 @@ sealed interface MapTarget {
     data class AtPlace(val place: Place) : MapTarget
 }
 
-data class StopDetails(val stop: Stop, val lines: List<LineRef>)
+/** [members] are the platforms when the stop is a station. */
+data class StopDetails(val stop: Stop, val lines: List<LineRef>, val members: Set<Int> = emptySet())
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class AppViewModel(private val services: Services) : ViewModel() {
@@ -134,13 +142,49 @@ class AppViewModel(private val services: Services) : ViewModel() {
 
     val stopDetails: StateFlow<StopDetails?> = combine(mapTarget, timetable) { target, state ->
         val db = (state as? TimetableState.Ready)?.db
-        if (target is MapTarget.AtStop && db != null) db.stop(target.stopId)?.let { StopDetails(it, db.linesAt(it.id)) } else null
+        if (target is MapTarget.AtStop && db != null) db.station(target.stopId)?.let { StopDetails(it, db.linesAt(it.id), db.platforms(it.id)) } else null
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
     val stopsNearPlace: StateFlow<List<NearbyStop>?> = combine(mapTarget, timetable) { target, state ->
         val db = (state as? TimetableState.Ready)?.db
         if (target is MapTarget.AtPlace && db != null) db.nearbyWithLines(target.place.point, 6) else null
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
+
+    private val watcher = ArrivalsWatcher(services.realtime)
+    private val refreshes = MutableSharedFlow<Unit>()
+    fun refreshArrivals() { viewModelScope.launch { refreshes.emit(Unit) } }
+
+    /** Live and planned arrivals at a stop, for as long as the result is collected. */
+    private fun arrivalsAt(stopId: Int, watchRoutes: Boolean): Flow<StopArrivals?> = timetable.flatMapLatest { state ->
+        val db = (state as? TimetableState.Ready)?.db
+        val stop = db?.station(stopId)
+        if (stop == null) flowOf<StopArrivals?>(null) else watcher.watch(db, stop, refreshes, watchRoutes)
+    }.flowOn(Dispatchers.IO)
+
+    val stopArrivals: StateFlow<StopArrivals?> = mapTarget
+        .flatMapLatest { if (it is MapTarget.AtStop) arrivalsAt(it.stopId, true) else flowOf<StopArrivals?>(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
+
+    /** Arrivals at the three nearest stops. More would come close to the limit of the live source. */
+    val nearbyArrivals: StateFlow<Map<Int, StopArrivals>> = nearby
+        .map { state -> (state as? NearbyState.Found)?.stops.orEmpty().take(3).map { it.stop.id } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(emptyMap())
+            else combine(ids.map { arrivalsAt(it, false) }) { list -> list.filterNotNull().associateBy { it.stopId } }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
+
+    /** The stop where the user boards the line that is open. */
+    private val lineStop = MutableStateFlow<Int?>(null)
+    fun setLineStop(id: Int?) { lineStop.value = id }
+    val lineArrivals: StateFlow<StopArrivals?> = lineStop
+        .flatMapLatest { id -> if (id == null) flowOf<StopArrivals?>(null) else arrivalsAt(id, true) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
+
+    suspend fun lineTimes(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> = withContext(Dispatchers.IO) {
+        (timetable.value as? TimetableState.Ready)?.db?.timesOn(date, stopId, routes).orEmpty()
+    }
 
     val stopsGeoJson: StateFlow<String?> = timetable
         .mapLatest { (it as? TimetableState.Ready)?.db?.stopsGeoJson() }

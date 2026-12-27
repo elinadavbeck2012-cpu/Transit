@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.transitil.R
 import app.transitil.data.IsraelZone
 import app.transitil.data.Stop
+import app.transitil.data.StopArrivals
 import app.transitil.data.TimetableState
 import java.time.LocalDate
 
@@ -36,6 +37,7 @@ import java.time.LocalDate
 fun HomeScreen(
     timetable: TimetableState,
     nearby: NearbyState,
+    arrivals: Map<Int, StopArrivals>,
     updating: Boolean,
     permissionBlocked: Boolean,
     padding: PaddingValues,
@@ -72,7 +74,7 @@ fun HomeScreen(
                         stringResource(R.string.download), !updating, onDownload,
                     )
                 }
-                item { Nearby(nearby, permissionBlocked, onStop, onAskPermission, onAppSettings, onLocationSettings) }
+                item { Nearby(nearby, arrivals, permissionBlocked, onStop, onAskPermission, onAppSettings, onLocationSettings) }
             }
         }
     }
@@ -96,7 +98,7 @@ fun SearchButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Nearby(
-    state: NearbyState, permissionBlocked: Boolean, onStop: (Stop) -> Unit,
+    state: NearbyState, arrivals: Map<Int, StopArrivals>, permissionBlocked: Boolean, onStop: (Stop) -> Unit,
     onAskPermission: () -> Unit, onAppSettings: () -> Unit, onLocationSettings: () -> Unit,
 ) {
     when (state) {
@@ -107,14 +109,14 @@ private fun Nearby(
         NearbyState.Locating -> MessageCard(stringResource(R.string.nearby_locating))
         is NearbyState.Found ->
             if (state.stops.isEmpty()) MessageCard(stringResource(R.string.nearby_none))
-            else Section(stringResource(R.string.nearby_title)) { NearbyList(state.stops, onStop) }
+            else Section(stringResource(R.string.nearby_title)) { NearbyList(state.stops, arrivals, onStop) }
     }
 }
 
 @Composable
-fun NearbyList(stops: List<NearbyStop>, onStop: (Stop) -> Unit) {
+fun NearbyList(stops: List<NearbyStop>, arrivals: Map<Int, StopArrivals> = emptyMap(), onStop: (Stop) -> Unit) {
     stops.forEachIndexed { i, item ->
         if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        StopRow(item.stop, { onStop(item.stop) }, item.meters, item.lines)
+        StopRow(item.stop, { onStop(item.stop) }, item.meters, item.lines, arrivals[item.stop.id])
     }
 }
