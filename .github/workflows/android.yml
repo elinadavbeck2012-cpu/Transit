@@ -58,6 +58,8 @@ jobs:
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -82,3 +84,16 @@ jobs:
         with:
           name: emulator-${{ matrix.api }}
           path: screenshots
+      # A draft is visible only to people who can edit the repository.
+      - name: Keep the latest screenshots in a draft release
+        if: "!cancelled()"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ui-screens-${{ matrix.api }}
+        run: |
+          mkdir -p screenshots
+          echo "$GITHUB_SHA" > screenshots/commit.txt
+          tail -200 /tmp/emulator.log > screenshots/emulator.log || true
+          tar czf "$NAME.tgz" screenshots
+          gh release view "$NAME" >/dev/null 2>&1 || gh release create "$NAME" --draft --title "$NAME" --notes "Screenshots from the latest emulator tests."
+          gh release upload "$NAME" "$NAME.tgz" --clobber
