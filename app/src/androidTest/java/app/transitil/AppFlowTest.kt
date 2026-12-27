@@ -92,7 +92,9 @@ class AppFlowTest {
         shot("21-all-lines")
         find(By.text("הגעות")).click()
         find(By.text("רענון")).click()
-        find(By.textStartsWith("לכיוון")).click()
+        // Which line comes first changes all day, and some have one direction only. This one has two.
+        find(By.text("כל הקווים")).click()
+        find(By.text("לכיוון קרית הממשלה")).click()
         find(By.text("התחנה שלך"))
         shot("05-line", 8_000)
         find(By.text("לוח זמנים")).click()
