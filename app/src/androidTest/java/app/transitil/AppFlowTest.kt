@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -57,13 +58,25 @@ class AppFlowTest {
         return found
     }
 
+    /** Arrivals keep changing, so what was found may be redrawn before the finger lands. A person would simply tap again. */
+    private fun tap(selector: BySelector) {
+        repeat(4) {
+            try {
+                return find(selector).click()
+            } catch (e: StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
+        find(selector).click()
+    }
+
     private fun shot(name: String, settle: Long = 1_500) {
         Thread.sleep(settle)
         assertTrue(device.takeScreenshot(File(dir, "$name.png")))
     }
 
     private fun search(text: String) {
-        find(By.text("כתובת, מקום, תחנה או קו")).click()
+        tap(By.text("כתובת, מקום, תחנה או קו"))
         find(By.clazz("android.widget.EditText")).text = text
         // The list moves while the keyboard opens and results arrive, and a tap would miss.
         Thread.sleep(3_000)
@@ -72,7 +85,7 @@ class AppFlowTest {
 
     @Test fun a_locationIsOptionalAndCanBeGranted() {
         shot("01-first-start")
-        find(By.text("אישור גישה למיקום")).click()
+        tap(By.text("אישור גישה למיקום"))
         val allow = Pattern.compile(".*(permission_allow_button|permission_allow_foreground_only_button)")
         val button = find(By.res(allow))
         shot("02-permission")
@@ -83,25 +96,25 @@ class AppFlowTest {
 
     @Test fun b_stopLineAndDirection() {
         search("5200")
-        find(By.textContains("בנייני האומה")).click()
+        tap(By.textContains("בנייני האומה"))
         find(By.text("הגעות"))
         // The live service is outside our control. Either it answered, or the screen says that it did not.
         find(By.text(Pattern.compile("זמן אמת נבדק.*|אין זמן אמת כרגע.*")))
         shot("04-stop-on-map", 12_000)
-        find(By.text("כל הקווים")).click()
+        tap(By.text("כל הקווים"))
         shot("21-all-lines")
-        find(By.text("הגעות")).click()
-        find(By.text("רענון")).click()
+        tap(By.text("הגעות"))
+        tap(By.text("רענון"))
         // Which line comes first changes all day, and some have one direction only. This one has two.
-        find(By.text("כל הקווים")).click()
-        find(By.text("לכיוון קרית הממשלה")).click()
+        tap(By.text("כל הקווים"))
+        tap(By.text("לכיוון קרית הממשלה"))
         find(By.text("התחנה שלך"))
         shot("05-line", 8_000)
-        find(By.text("לוח זמנים")).click()
+        tap(By.text("לוח זמנים"))
         find(By.textStartsWith("יציאות מ-"))
         shot("22-line-timetable")
-        find(By.text("תחנות")).click()
-        find(By.desc("החלפת כיוון")).click()
+        tap(By.text("תחנות"))
+        tap(By.desc("החלפת כיוון"))
         shot("06-line-back", 4_000)
     }
 
@@ -109,15 +122,15 @@ class AppFlowTest {
         search("דיזנגוף 50")
         find(By.text("כתובות ומקומות"))
         shot("07-search-address")
-        find(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView")).click()
+        tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         find(By.text("תחנות ליד המקום"))
         shot("08-address-on-map", 12_000)
     }
 
     @Test fun d_mapOfTheCountry() {
-        find(By.text("מפה")).click()
+        tap(By.text("מפה"))
         shot("09-map", 12_000)
-        find(By.desc("המיקום שלי")).click()
+        tap(By.desc("המיקום שלי"))
         shot("10-map-me", 8_000)
     }
 
@@ -126,7 +139,7 @@ class AppFlowTest {
         val connected = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
         assumeFalse("this emulator cannot turn its network off", connected)
         search("5200")
-        find(By.textContains("בנייני האומה")).click()
+        tap(By.textContains("בנייני האומה"))
         find(By.text("הגעות"))
         find(By.textStartsWith("אין זמן אמת כרגע"))
         find(By.text("לפי לוח זמנים"))
@@ -139,7 +152,7 @@ class AppFlowTest {
     }
 
     @Test fun f_aboutAndRotation() {
-        find(By.desc("מידע ומקורות")).click()
+        tap(By.desc("מידע ומקורות"))
         find(By.text("בדיקת עדכון"))
         shot("13-about")
         device.setOrientationLeft()
@@ -150,14 +163,14 @@ class AppFlowTest {
 
     @Test fun g_everyOtherButton() {
         search("5200")
-        find(By.desc("ניקוי")).click()
+        tap(By.desc("ניקוי"))
         find(By.textStartsWith("אפשר לכתוב כתובת"))
-        find(By.desc("חזרה")).click()
+        tap(By.desc("חזרה"))
         find(By.text("לאן נוסעים?"))
 
         search("5200")
-        find(By.textContains("בנייני האומה")).click()
-        find(By.textStartsWith("לכיוון")).click()
+        tap(By.textContains("בנייני האומה"))
+        tap(By.textStartsWith("לכיוון"))
         find(By.text("לוח זמנים"))
         // A stop on the line leads back to the map. The first one may be a depot where nobody may board.
         Thread.sleep(3_000)
@@ -165,29 +178,29 @@ class AppFlowTest {
         find(By.text("הגעות"))
         shot("18-map-from-line", 10_000)
         // Back into a line and out again: the map must still be drawn both times.
-        find(By.textStartsWith("לכיוון")).click()
+        tap(By.textStartsWith("לכיוון"))
         find(By.text("לוח זמנים"))
         shot("19-line-again", 10_000)
-        find(By.desc("חזרה")).click()
+        tap(By.desc("חזרה"))
         find(By.text("הגעות"))
         shot("20-map-after-back", 8_000)
         // A search that starts on the map ends on the map.
         search("5200")
-        find(By.textContains("בנייני האומה")).click()
+        tap(By.textContains("בנייני האומה"))
         find(By.text("הגעות"))
-        find(By.desc("סגירה")).click()
+        tap(By.desc("סגירה"))
         assertTrue("the panel is still open", device.wait(Until.gone(By.text("הגעות")), wait))
 
-        find(By.textContains("OpenFreeMap")).click()
-        find(By.text("בדיקת עדכון")).click()
+        tap(By.textContains("OpenFreeMap"))
+        tap(By.text("בדיקת עדכון"))
         find(By.text(Pattern.compile("לוחות הזמנים עודכנו.*|יש לך את הלוחות.*|העדכון לא זמין.*")))
         shot("15-update-check")
-        find(By.desc("חזרה")).click()
-        find(By.text("בית")).click()
+        tap(By.desc("חזרה"))
+        tap(By.text("בית"))
         find(By.text("לאן נוסעים?"))
-        find(By.text("מפה")).click()
+        tap(By.text("מפה"))
         find(By.desc("המיקום שלי"))
-        find(By.text("בית")).click()
+        tap(By.text("בית"))
         find(By.text("לאן נוסעים?"))
     }
 
@@ -198,13 +211,13 @@ class AppFlowTest {
         // The light map is already in the phone's cache by now. The dark one is not.
         device.executeShellCommand("cmd uimode night yes")
         Thread.sleep(3_000)
-        find(By.text("מפה")).click()
+        tap(By.text("מפה"))
         find(By.text("ניסיון נוסף"))
         shot("16-map-offline", 5_000)
         network(true)
         // The emulator's network needs a moment. The message goes away at once and returns if loading fails again.
         val loaded = (1..5).any {
-            find(By.text("ניסיון נוסף")).click()
+            tap(By.text("ניסיון נוסף"))
             Thread.sleep(16_000)
             !device.hasObject(By.text("ניסיון נוסף"))
         }
