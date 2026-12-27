@@ -59,9 +59,9 @@ class PhoneAlerts(private val context: Context) : Alerts {
 
     override fun stop() {
         store.edit { remove("plan").remove("progress") }
+        // The service sees this and closes. Stopping it from here could hit it before it has shown itself, and Android crashes the app for that.
         active.value = null
         context.getSystemService(AlarmManager::class.java).cancel(wakeUp())
-        context.stopService(Intent(context, AlertService::class.java))
     }
 
     var progress: String?

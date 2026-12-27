@@ -32,16 +32,19 @@ class AlertService : Service() {
     private val notices by lazy { AlertNotices(this) }
     private val awake by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "transit:alerts") }
     private var following: Job? = null
+    /** Closing with the last number keeps the service open if new alerts were turned on meanwhile. */
+    @Volatile private var lastStart = 0
     @Volatile private var here: Pair<Instant, GeoPoint>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Called again when the app opens, and then Android allows the location that it refused after an alarm.
+        lastStart = startId
         goForeground()
         if (following == null) following = scope.launch {
             alerts.active.collectLatest { plan ->
-                if (plan == null) stopSelf() else follow(plan)
+                if (plan == null) stopSelf(lastStart) else follow(plan)
             }
         }
         return START_STICKY
@@ -105,7 +108,7 @@ class AlertService : Service() {
         } finally {
             locating?.cancel()
         }
-        alerts.stop()
+        if (alerts.active.value === plan) alerts.stop()
     }
 
     override fun onDestroy() {
