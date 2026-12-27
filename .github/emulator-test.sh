@@ -13,10 +13,6 @@ set +o pipefail
 yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools >/dev/null
 set -o pipefail
 echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n transit -k "$image" -d pixel_5
-# GitHub machines have too little free disk for the default size.
-config=$ANDROID_AVD_HOME/transit.avd/config.ini
-sed -i '/^disk.dataPartition.size/d' "$config"
-echo "disk.dataPartition.size=4G" >> "$config"
 df -h "$HOME" | tail -1
 "$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
 emulator=$!
