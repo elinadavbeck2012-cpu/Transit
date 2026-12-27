@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import app.transitil.BuildConfig
 import app.transitil.R
 import app.transitil.TransitApp
+import app.transitil.data.AppCheck
+import app.transitil.data.AppUpdateState
 import app.transitil.data.IsraelZone
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
@@ -37,8 +39,9 @@ import java.time.Instant
 
 @Composable
 fun AboutScreen(
-    timetable: TimetableState, updating: Boolean, result: UpdateResult?, padding: PaddingValues,
-    onBack: () -> Unit, onUpdate: () -> Unit, onLink: (String) -> Unit,
+    timetable: TimetableState, updating: Boolean, result: UpdateResult?,
+    appUpdate: AppUpdateState, appCheck: AppCheck?, appChecking: Boolean, padding: PaddingValues,
+    onBack: () -> Unit, onUpdate: () -> Unit, onCheckApp: () -> Unit, onInstall: () -> Unit, onLink: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(padding)) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -73,6 +76,21 @@ fun AboutScreen(
                     )
                 }
             }
+            Section(stringResource(R.string.about_app)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.about_version, isolate(BuildConfig.VERSION_NAME)), style = MaterialTheme.typography.titleMedium)
+                    if (appUpdate == AppUpdateState.None) {
+                        Button(onCheckApp, Modifier.padding(top = 6.dp).heightIn(min = 48.dp), enabled = !appChecking) {
+                            Text(stringResource(if (appChecking) R.string.about_updating else R.string.app_check))
+                        }
+                        if (appCheck != null && !appChecking) Text(
+                            stringResource(if (appCheck == AppCheck.UNAVAILABLE) R.string.app_check_failed else R.string.app_latest),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+            }
+            AppUpdateCard(appUpdate, onInstall)
             Section(stringResource(R.string.about_sources)) {
                 Link(stringResource(R.string.about_source_gtfs), "https://www.gov.il/he/pages/gtfs_general_transit_feed_specifications", onLink)
                 Link(stringResource(R.string.about_source_live), "https://github.com/benyaming/israel-public-transport-api", onLink)
@@ -82,7 +100,6 @@ fun AboutScreen(
                 Link(stringResource(R.string.about_source_code), TransitApp.REPOSITORY, onLink)
             }
             Section(stringResource(R.string.about_privacy)) { Text(stringResource(R.string.about_privacy_text), Modifier.padding(16.dp)) }
-            Text(stringResource(R.string.about_version, isolate(BuildConfig.VERSION_NAME)), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -95,6 +95,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     val dark = isSystemInDarkTheme()
     val timetable by vm.timetable.collectAsStateWithLifecycle()
     val updating by vm.updating.collectAsStateWithLifecycle()
+    val appUpdate by vm.appUpdate.collectAsStateWithLifecycle()
     var denied by rememberSaveable { mutableStateOf(false) }
     val activity = androidx.activity.compose.LocalActivity.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -106,7 +107,10 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     val askPermission = { permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
     val appSettings = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", BuildConfig.APPLICATION_ID, null))) }
     val locationSettings = { open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshLocationSettings() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        vm.refreshLocationSettings()
+        vm.checkApp(false)
+    }
 
     fun showOnMap(target: MapTarget) {
         vm.mapTarget.value = target
@@ -138,6 +142,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     onSearch = { nav.navigate(SEARCH) }, onAbout = { nav.navigate(ABOUT) },
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
+                    appUpdate = appUpdate, onInstall = vm::installApp,
                 )
             }
             composable(MAP) {
@@ -248,7 +253,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
             }
             composable(ABOUT) {
                 val result by vm.updateResult.collectAsStateWithLifecycle()
-                AboutScreen(timetable, updating, result, padding, { nav.popBackStack() }, vm::updateTimetable) { open(Intent(Intent.ACTION_VIEW, it.toUri())) }
+                val appCheck by vm.appCheck.collectAsStateWithLifecycle()
+                val appChecking by vm.appChecking.collectAsStateWithLifecycle()
+                AboutScreen(
+                    timetable, updating, result, appUpdate, appCheck, appChecking, padding, { nav.popBackStack() }, vm::updateTimetable,
+                    onCheckApp = { vm.checkApp(true) }, onInstall = vm::installApp,
+                ) { open(Intent(Intent.ACTION_VIEW, it.toUri())) }
             }
         }
     }

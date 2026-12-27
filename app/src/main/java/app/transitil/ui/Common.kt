@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.transitil.R
+import app.transitil.data.AppUpdateState
 import app.transitil.data.LineRef
 import app.transitil.data.Mode
 import app.transitil.data.Stop
@@ -109,6 +110,21 @@ fun MessageCard(text: String, action: String? = null, enabled: Boolean = true, o
             Text(text, style = MaterialTheme.typography.bodyLarge)
             if (action != null) Button(onAction, Modifier.heightIn(min = 48.dp), enabled = enabled) { Text(action) }
         }
+    }
+}
+
+@Composable
+fun AppUpdateCard(state: AppUpdateState, onInstall: () -> Unit) {
+    val again = stringResource(R.string.retry)
+    when (state) {
+        AppUpdateState.None -> Unit
+        is AppUpdateState.Available -> MessageCard(
+            stringResource(R.string.app_available, isolate(state.release.name), (state.release.size / 1_000_000).toInt().coerceAtLeast(1)),
+            stringResource(R.string.app_install), onAction = onInstall,
+        )
+        is AppUpdateState.Downloading -> MessageCard(stringResource(R.string.app_downloading, state.percent))
+        is AppUpdateState.Installing -> MessageCard(stringResource(R.string.app_installing), again, onAction = onInstall)
+        is AppUpdateState.Failed -> MessageCard(stringResource(R.string.app_failed), again, onAction = onInstall)
     }
 }
 

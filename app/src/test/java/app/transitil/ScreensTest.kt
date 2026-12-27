@@ -18,6 +18,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
+import app.transitil.data.AppCheck
+import app.transitil.data.AppRelease
+import app.transitil.data.AppUpdateState
 import app.transitil.data.Arrival
 import app.transitil.data.ArrivalStatus
 import app.transitil.data.GeoPoint
@@ -261,5 +264,23 @@ class ScreensTest {
         assertEquals(100, line)
     }
 
-    @Test fun about() = show("about") { AboutScreen(TimetableState.Ready(db), false, UpdateResult.UNAVAILABLE, none, {}, {}, {}) }
+    @Test fun about() = show("about") { AboutScreen(TimetableState.Ready(db), false, UpdateResult.UNAVAILABLE, AppUpdateState.None, AppCheck.UP_TO_DATE, false, none, {}, {}, {}, {}, {}) }
+
+    @Test fun appUpdate() {
+        var state by mutableStateOf<AppUpdateState>(AppUpdateState.Available(AppRelease(9, "9.0.0", "a.apk", 30_000_000, "")))
+        var installs = 0
+        val release = (state as AppUpdateState.Available).release
+        show("app-update") {
+            HomeScreen(TimetableState.Ready(db), NearbyState.Found(nearby), emptyMap(), false, false, none, {}, {}, {}, {}, {}, {}, {},
+                LocalDate.of(2027, 1, 5), state) { installs++ }
+        }
+        compose.onNodeWithText("עדכון האפליקציה").performClick()
+        state = AppUpdateState.Downloading(release, 40)
+        compose.onNodeWithText("מוריד את הגרסה החדשה: 40%").assertExists()
+        state = AppUpdateState.Installing(release)
+        compose.onNodeWithText("ניסיון נוסף").performClick()
+        state = AppUpdateState.Failed(release)
+        compose.onNodeWithText("ניסיון נוסף").performClick()
+        assertEquals(3, installs)
+    }
 }

@@ -17,6 +17,10 @@ android {
         targetSdk = 36
         versionCode = (System.getenv("TRANSIT_VERSION_CODE") ?: "1").toInt()
         versionName = "0.3.0"
+        // Only the CI build that tests updating asks a local server. Every other build uses the public releases over HTTPS.
+        val testUpdates = providers.gradleProperty("testUpdates").orNull
+        buildConfigField("String", "UPDATES_URL", "\"${testUpdates ?: "https://github.com/elinadavbeck2012-cpu/Transit/releases/latest/download"}\"")
+        manifestPlaceholders["testServer"] = testUpdates != null
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

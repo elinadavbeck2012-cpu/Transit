@@ -93,6 +93,15 @@
     <string name="about_up_to_date">יש לך את הלוחות העדכניים ביותר.</string>
     <string name="about_unavailable">העדכון לא זמין כרגע. הלוחות שבטלפון ממשיכים לעבוד.</string>
     <string name="about_needs_app">יש פורמט חדש ללוחות. צריך להתקין גרסה חדשה של האפליקציה.</string>
+    <string name="about_app">האפליקציה</string>
+    <string name="app_check">חיפוש גרסה חדשה</string>
+    <string name="app_latest">יש לך את הגרסה החדשה ביותר.</string>
+    <string name="app_check_failed">לא הצלחנו לבדוק כרגע אם יש גרסה חדשה.</string>
+    <string name="app_available">יש גרסה חדשה של Transit: %1$s ‏(%2$d מ״ב).</string>
+    <string name="app_install">עדכון האפליקציה</string>
+    <string name="app_downloading">מוריד את הגרסה החדשה: %1$d%%</string>
+    <string name="app_installing">אנדרואיד מבקש אישור להתקין את העדכון. בפעם הראשונה צריך גם לאשר התקנת אפליקציות מ-Transit.</string>
+    <string name="app_failed">העדכון לא הושלם. הגרסה שבטלפון ממשיכה לעבוד.</string>
     <string name="about_sources">מקורות</string>
     <string name="about_source_gtfs">תחנות, קווים ולוחות זמנים: משרד התחבורה</string>
     <string name="about_source_live">זמן אמת: israel-public-transport-api, שירות לא רשמי</string>

@@ -43,7 +43,9 @@ jobs:
           test -n "${TRANSIT_KEYSTORE_FILE:-}" || { echo "::error::A release needs the signing key."; exit 1; }
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk "Transit-$GITHUB_REF_NAME.apk"
-          gh release create "$GITHUB_REF_NAME" "Transit-$GITHUB_REF_NAME.apk" --title "Transit $GITHUB_REF_NAME" --generate-notes
+          # The app reads this file to learn that there is a new version.
+          .github/app-manifest.sh "Transit-$GITHUB_REF_NAME.apk" "$TRANSIT_VERSION_CODE" "${GITHUB_REF_NAME#v}" > app.json
+          gh release create "$GITHUB_REF_NAME" "Transit-$GITHUB_REF_NAME.apk" app.json --latest --title "Transit $GITHUB_REF_NAME" --generate-notes
       - name: Remove key
         if: always()
         run: rm -f "$RUNNER_TEMP/transit.jks"
@@ -69,7 +71,7 @@ jobs:
           keytool -genkeypair -keystore "$TRANSIT_KEYSTORE_FILE" -storetype PKCS12 -alias transit -keyalg RSA \
             -dname CN=test -storepass "$TRANSIT_KEYSTORE_PASSWORD"
           for code in 1 2; do
-            TRANSIT_VERSION_CODE=$code ./gradlew assembleRelease -Pemulator
+            TRANSIT_VERSION_CODE=$code ./gradlew assembleRelease -Pemulator -PtestUpdates=http://10.0.2.2:8000
             cp app/build/outputs/apk/release/app-release.apk "release-$code.apk"
           done
       - uses: actions/upload-artifact@v5

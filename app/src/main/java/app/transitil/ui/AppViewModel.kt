@@ -3,6 +3,8 @@ package app.transitil.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.transitil.Services
+import app.transitil.data.AppCheck
+import app.transitil.data.AppUpdateState
 import app.transitil.data.ArrivalsWatcher
 import app.transitil.data.GeoPoint
 import app.transitil.data.Itinerary
@@ -283,6 +285,29 @@ class AppViewModel(private val services: Services) : ViewModel() {
     suspend fun line(routeId: Int): Line? = withContext(Dispatchers.IO) {
         (timetable.value as? TimetableState.Ready)?.db?.line(routeId)
     }
+
+    val appUpdate: StateFlow<AppUpdateState> = services.updates.state
+    val appCheck = MutableStateFlow<AppCheck?>(null)
+    val appChecking = MutableStateFlow(false)
+    private var appCheckedAt: Instant? = null
+
+    /** Looks for a new version when the app opens, at most twice a day, or whenever the user [asked]. */
+    fun checkApp(asked: Boolean) {
+        val recent = appCheckedAt?.let { Instant.now() < it.plusSeconds(12 * 3600) } == true
+        if (appChecking.value || !asked && recent) return
+        appChecking.value = true
+        viewModelScope.launch {
+            try {
+                val found = services.updates.check()
+                if (found != AppCheck.UNAVAILABLE) appCheckedAt = Instant.now()
+                if (asked) appCheck.value = found
+            } finally {
+                appChecking.value = false
+            }
+        }
+    }
+
+    fun installApp() { viewModelScope.launch { services.updates.downloadAndInstall() } }
 
     val updating = MutableStateFlow(false)
     val updateResult = MutableStateFlow<UpdateResult?>(null)

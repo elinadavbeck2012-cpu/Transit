@@ -46,8 +46,14 @@ release_ok=1
 if [ -f release-1.apk ]; then
   "$adb" uninstall app.transitil.test >/dev/null; "$adb" uninstall app.transitil >/dev/null
   "$adb" logcat -b crash -c
+  # Version 1 finds version 2 on a local server, downloads it and installs it, as a real update does.
+  mkdir -p update && cp release-2.apk update/
+  .github/app-manifest.sh update/release-2.apk 2 9.9.9 > update/app.json
+  python3 -m http.server 8000 --directory update >screenshots/update-server.txt 2>&1 &
+  server=$!
+  "$adb" install -r release-1.apk
+  "$adb" shell appops set app.transitil REQUEST_INSTALL_PACKAGES allow
   for code in 1 2; do
-    "$adb" install -r "release-$code.apk"
     "$adb" shell am start -W -n app.transitil/.MainActivity
     sleep 15
     "$adb" exec-out screencap -p > "screenshots/release-$code.png"
@@ -56,8 +62,17 @@ if [ -f release-1.apk ]; then
     "$adb" shell dumpsys package app.transitil > "screenshots/release-$code.txt"
     grep -q "לאן נוסעים" "screenshots/release-$code.xml" || release_ok=0
     grep -q "versionCode=$code " "screenshots/release-$code.txt" || release_ok=0
+    if [ "$code" = 1 ]; then
+      python3 .github/tap.py "$adb" "עדכון האפליקציה" 30 || release_ok=0
+      sleep 5
+      "$adb" exec-out screencap -p > screenshots/update-question.png
+      python3 .github/tap.py "$adb" "(?i)install|update" 60 || release_ok=0
+      timeout 90 bash -c "until '$adb' shell dumpsys package app.transitil | grep -q 'versionCode=2 '; do sleep 2; done" || release_ok=0
+      "$adb" exec-out screencap -p > screenshots/update-done.png
+    fi
     "$adb" shell input keyevent KEYCODE_HOME
   done
+  kill $server || true
   "$adb" logcat -d -b crash > screenshots/release-crash.txt
   grep -q "app.transitil" screenshots/release-crash.txt && release_ok=0
   echo "release build ok: $release_ok" | tee -a screenshots/result.txt

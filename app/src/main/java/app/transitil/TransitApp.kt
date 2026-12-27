@@ -1,6 +1,7 @@
 package app.transitil
 
 import android.app.Application
+import app.transitil.data.AppUpdates
 import app.transitil.data.GinzburgRealtime
 import app.transitil.data.PlaceSearch
 import app.transitil.data.RealtimeSource
@@ -26,6 +27,7 @@ interface Services {
     val location: LocationSource
     val realtime: RealtimeSource
     val routes: RoutePlanner
+    val updates: AppUpdates
 }
 
 open class TransitApp : Application() {
@@ -55,6 +57,10 @@ open class TransitApp : Application() {
             override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
             override val routes = TransitousRoutePlanner(
                 http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build(), "https://api.transitous.org/api/v5/plan".toHttpUrl(),
+            )
+            // The whole app is about 30 MB, which takes a while on a slow connection.
+            override val updates = AppUpdates(
+                this@TransitApp, http.newBuilder().callTimeout(15, TimeUnit.MINUTES).build(), BuildConfig.UPDATES_URL.toHttpUrl(), BuildConfig.VERSION_CODE,
             )
             override val location = AndroidLocationSource(this@TransitApp)
             // An answer that takes longer is of no use to someone at a stop.
