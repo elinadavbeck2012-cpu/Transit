@@ -38,7 +38,10 @@ class AppFlowTest {
         find(By.text("לאן נוסעים?"))
     }
 
-    @After fun online() { network(true) }
+    @After fun reset() {
+        network(true)
+        device.executeShellCommand("cmd uimode night no")
+    }
 
     private fun network(on: Boolean) {
         val word = if (on) "enable" else "disable"
@@ -142,8 +145,8 @@ class AppFlowTest {
         find(By.textContains("בנייני האומה")).click()
         find(By.textStartsWith("לכיוון")).click()
         find(By.textEndsWith("תחנות"))
-        // Any stop on the line leads back to the map.
-        find(By.scrollable(true)).children.first { it.isClickable }.click()
+        // A stop on the line leads back to the map. The first one is a depot where nobody may board.
+        find(By.scrollable(true)).children.filter { it.isClickable }[2].click()
         find(By.text("קווים שעוצרים כאן"))
         shot("18-map-from-line", 10_000)
         // Back into a line and out again: the map must still be drawn both times.
@@ -173,15 +176,15 @@ class AppFlowTest {
         network(false)
         val connected = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
         assumeFalse("this emulator cannot turn its network off", connected)
+        // The light map is already in the phone's cache by now. The dark one is not.
+        device.executeShellCommand("cmd uimode night yes")
+        Thread.sleep(3_000)
         find(By.text("מפה")).click()
-        // The map may come from the phone's cache, and then there is nothing to retry.
-        val retry = device.wait(Until.findObject(By.text("ניסיון נוסף")), 20_000)
-        shot("16-map-offline")
+        find(By.text("ניסיון נוסף"))
+        shot("16-map-offline", 5_000)
         network(true)
-        if (retry != null) {
-            retry.click()
-            assertTrue("the message stayed", device.wait(Until.gone(By.text("ניסיון נוסף")), wait))
-            shot("17-map-after-retry", 15_000)
-        }
+        find(By.text("ניסיון נוסף")).click()
+        assertTrue("the message stayed", device.wait(Until.gone(By.text("ניסיון נוסף")), wait))
+        shot("17-map-after-retry", 15_000)
     }
 }

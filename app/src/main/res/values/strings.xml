@@ -31,7 +31,7 @@
     <string name="stop_code">תחנה %1$s</string>
     <string name="platform">רציף %1$s</string>
     <string name="lines_here">קווים שעוצרים כאן</string>
-    <string name="no_lines">אין קווים בלוח הזמנים של התחנה הזאת.</string>
+    <string name="no_lines">לפי לוח הזמנים אי אפשר לעלות כאן על אף קו. ייתכן שהתחנה משמשת רק לירידה או להפסקה.</string>
     <string name="towards">לכיוון %1$s</string>
     <string name="line_number">קו %1$s</string>
     <string name="mode_bus">אוטובוס</string>
