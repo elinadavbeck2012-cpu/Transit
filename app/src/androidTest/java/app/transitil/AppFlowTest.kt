@@ -170,6 +170,10 @@ class AppFlowTest {
         find(By.desc("חזרה")).click()
         find(By.text("בית")).click()
         find(By.text("לאן נוסעים?"))
+        find(By.text("מפה")).click()
+        find(By.desc("המיקום שלי"))
+        find(By.text("בית")).click()
+        find(By.text("לאן נוסעים?"))
     }
 
     @Test fun h_mapRetryAfterTheConnectionReturns() {
@@ -183,8 +187,13 @@ class AppFlowTest {
         find(By.text("ניסיון נוסף"))
         shot("16-map-offline", 5_000)
         network(true)
-        find(By.text("ניסיון נוסף")).click()
-        assertTrue("the message stayed", device.wait(Until.gone(By.text("ניסיון נוסף")), wait))
-        shot("17-map-after-retry", 15_000)
+        // The emulator's network needs a moment. The message goes away at once and returns if loading fails again.
+        val loaded = (1..5).any {
+            find(By.text("ניסיון נוסף")).click()
+            Thread.sleep(16_000)
+            !device.hasObject(By.text("ניסיון נוסף"))
+        }
+        shot("17-map-after-retry")
+        assertTrue("the map did not load after the connection returned", loaded)
     }
 }

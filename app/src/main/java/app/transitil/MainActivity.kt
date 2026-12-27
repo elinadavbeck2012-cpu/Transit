@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -179,8 +178,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     }
 }
 
-private fun NavHostController.openTab(route: String, restore: Boolean = true) = navigate(route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
-    launchSingleTop = true
-    restoreState = restore
+private fun NavHostController.openTab(route: String, restore: Boolean = true) {
+    // Home is always at the bottom. Navigating to it would restore whatever was last open above it, such as an old search.
+    if (route == HOME) popBackStack(HOME, inclusive = false, saveState = true)
+    else navigate(route) {
+        popUpTo(HOME) { saveState = true }
+        launchSingleTop = true
+        restoreState = restore
+    }
 }
