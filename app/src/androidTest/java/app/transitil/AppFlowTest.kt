@@ -86,7 +86,7 @@ class AppFlowTest {
         find(By.textContains("בנייני האומה")).click()
         find(By.text("הגעות"))
         // The live service is outside our control. Either it answered, or the screen says that it did not.
-        find(By.text(Pattern.compile("זמן אמת נבדק לפני.*|אין זמן אמת כרגע.*")))
+        find(By.text(Pattern.compile("זמן אמת נבדק.*|אין זמן אמת כרגע.*")))
         shot("04-stop-on-map", 12_000)
         find(By.text("כל הקווים")).click()
         shot("21-all-lines")

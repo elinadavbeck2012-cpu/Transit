@@ -151,7 +151,8 @@ fun LiveNote(state: StopArrivals, modifier: Modifier = Modifier, onRefresh: (() 
     }
     val age = state.checkedAt?.let { Duration.between(it, now) }
     val text = when {
-        age != null && age <= LIVE_MAX_AGE && state.live != LiveState.CHECKING -> stringResource(R.string.live_checked, age.seconds.coerceAtLeast(0).toInt() / 5 * 5)
+        age != null && age <= LIVE_MAX_AGE && state.live != LiveState.CHECKING ->
+            if (age.seconds < 5) stringResource(R.string.live_checked_now) else stringResource(R.string.live_checked, age.seconds.toInt() / 5 * 5)
         state.live == LiveState.CHECKING -> stringResource(R.string.live_checking)
         else -> stringResource(R.string.live_unavailable)
     }

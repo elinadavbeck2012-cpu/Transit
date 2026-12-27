@@ -38,6 +38,7 @@
     <string name="live_late_by">זמן אמת · מתעכב, איחור של %1$d דק׳</string>
     <string name="live_off_route">זמן אמת · סטה מהמסלול</string>
     <string name="live_checked">זמן אמת נבדק לפני %1$d שנ׳</string>
+    <string name="live_checked_now">זמן אמת נבדק עכשיו</string>
     <string name="live_checking">בודק זמן אמת…</string>
     <string name="live_unavailable">אין זמן אמת כרגע. הזמנים לפי לוח הזמנים.</string>
     <string name="refresh">רענון</string>

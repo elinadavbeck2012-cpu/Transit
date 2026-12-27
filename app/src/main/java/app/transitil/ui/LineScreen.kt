@@ -111,8 +111,10 @@ fun LineScreen(
                     MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
                 }
                 val list = rememberLazyListState()
-                // Start at the user's stop, with the one before it in view.
-                LaunchedEffect(direction.routeId, board, tab) { if (tab == 0 && board > 2) list.scrollToItem(board) }
+                // Start at the user's stop, with the one before it in view. Again once the arrivals appear, because they take room from the list.
+                LaunchedEffect(direction.routeId, board, tab, boarding.arrivals == null) {
+                    if (tab == 0) list.scrollToItem(if (board > 2) board else 0)
+                }
                 val from = direction.stops.getOrNull(board) ?: direction.stops.first()
                 if (board >= 0) boarding.arrivals?.let { NextOnLine(it, direction.routeIds, from.stop.name, onRefresh) }
                 Tabs(listOf(R.string.tab_stops, R.string.tab_timetable), tab, Modifier.padding(top = 4.dp)) { tab = it }
