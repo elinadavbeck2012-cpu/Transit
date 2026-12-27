@@ -14,8 +14,13 @@ yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tool
 set -o pipefail
 echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n transit -k "$image" -d pixel_5
 df -h "$HOME" | tail -1
-# The older software renderer (swiftshader) draws no letters or icons on the map: maplibre-native issue 3648.
-"$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${GPU:-swangle}" -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
+# The emulator's own software renderer (SwiftShader) draws no letters or icons on the map: maplibre-native issue 3648.
+# Mesa does, so the emulator draws through it as if it were the computer's graphics card.
+sudo apt-get update -q >/dev/null
+sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libgles2 libgl1 libglx-mesa0 >/dev/null
+Xvfb :7 -screen 0 1280x1024x24 +extension GLX >/dev/null 2>&1 &
+sleep 2
+DISPLAY=:7 LIBGL_ALWAYS_SOFTWARE=1 "$sdk/emulator/emulator" -avd transit -no-window -no-audio -no-boot-anim -no-snapshot -gpu host -memory 3072 "$@" >/tmp/emulator.log 2>&1 &
 emulator=$!
 sleep 10
 grep -E "gles_mode|Graphics Adapter" /tmp/emulator.log || true
