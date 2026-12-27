@@ -12,6 +12,7 @@ import java.io.IOException
 import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.time.OffsetDateTime
 import java.util.Locale
 
@@ -62,7 +63,8 @@ class TransitousRoutePlanner(private val http: OkHttpClient, private val endpoin
         fun GeoPoint.text() = "%.5f,%.5f".format(Locale.ROOT, lat, lon)
         val url = endpoint.newBuilder()
             .addQueryParameter("fromPlace", from.text()).addQueryParameter("toPlace", to.text())
-            .addQueryParameter("time", time.toString()).addQueryParameter("arriveBy", arriveBy.toString())
+            // With microseconds, as newer phones give, the service plans for a time hours away.
+            .addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("arriveBy", arriveBy.toString())
             .addQueryParameter("numItineraries", "6").addQueryParameter("language", "he")
             // The default of 15 minutes finds nothing for places far from a stop.
             .addQueryParameter("maxPreTransitTime", "1800").addQueryParameter("maxPostTransitTime", "1800")

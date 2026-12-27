@@ -15,6 +15,7 @@ import app.transitil.data.parsePlan
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +66,20 @@ class RoutePlannerTest {
 
     @Test fun `a cancelled ride removes the trip`() {
         assertTrue(parsePlan(planJson().replaceFirst("\"cancelled\":false", "\"cancelled\":true")).isEmpty())
+    }
+
+    @Test fun `the time is sent in whole seconds`() {
+        var sent: String? = null
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            sent = chain.request().url.queryParameter("time")
+            throw IOException("not sent")
+        }.build()
+        val planner = TransitousRoutePlanner(http, "https://example.invalid/plan".toHttpUrl())
+        val place = GeoPoint(32.0, 34.8)
+        kotlinx.coroutines.runBlocking {
+            runCatching { planner.plan(place, place, Instant.parse("2026-12-28T08:30:14.987654321Z"), false) }
+        }
+        assertEquals("2026-12-28T08:30:14Z", sent)
     }
 
     @Test fun `a walk without a known way stays, and says so`() {
