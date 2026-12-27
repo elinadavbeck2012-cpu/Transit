@@ -4,7 +4,8 @@ local.properties
 *.jks
 *.keystore
 *.b64
-/app/src/main/assets/
+/app/src/main/assets/transit.db.z
+/app/src/main/assets/manifest.json
 __pycache__/
 .kotlin/
 .idea/
