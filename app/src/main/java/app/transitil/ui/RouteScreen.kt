@@ -49,6 +49,7 @@ import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalIn
+import app.transitil.data.firstLineArrivals
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
 import app.transitil.data.nextMorning
@@ -258,12 +259,19 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(stringResource(R.string.board_at, first.from.name, first.start.clock()), style = MaterialTheme.typography.bodyMedium)
+                // The next vehicle is shown even when it cannot be reached, so the walk to it must be in view.
+                (trip.legs.first() as? Leg.Walk)?.let { Duration.between(it.start, it.end).toMinutes().toInt() }?.takeIf { it > 0 }?.let {
+                    Text(stringResource(R.string.walk_to_stop, it), style = MaterialTheme.typography.bodyMedium)
+                }
                 val last = trip.rides.firstOrNull { it.isLast }
                 if (last != null) Text(
                     if (last.line.number.isEmpty()) stringResource(R.string.last_train_today) else stringResource(R.string.last_line_today, isolate(last.line.number)),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                if (live != null) NextArrival(live.first, live.second)
+                val at = arrivals[first.from.id]
+                val next = at?.let { trip.firstLineArrivals(it.arrivals, it.now) }.orEmpty()
+                if (next.isNotEmpty()) NextArrival(next.first(), at!!.now, next.drop(1))
+                else if (live != null) NextArrival(live.first, live.second)
                 else Text(stringResource(R.string.by_timetable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

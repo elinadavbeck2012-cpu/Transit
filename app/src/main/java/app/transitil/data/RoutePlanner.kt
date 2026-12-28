@@ -192,12 +192,25 @@ private val WALK_FIRST = Duration.ofMinutes(45)
 fun lastItineraries(all: List<Itinerary>, notBefore: Instant): List<Itinerary> =
     arrangeItineraries(all.filter { it.rides.isNotEmpty() }, true, notBefore).take(4)
 
-/** Arrivals at the start of [ride] that the user can catch, by line. Before a transfer only those after getting there count. */
+/** Whether the ride begins so soon that the vehicles coming right now matter for it. */
+private fun Itinerary.isSoon(now: Instant) = start <= now.plusSeconds(3600)
+
+/**
+ * Arrivals at the start of [ride], by line. For a first ride that begins soon these are the nearest ones, even if the walk is too long
+ * to catch them. Before a transfer only those after getting there count.
+ */
 fun Itinerary.arrivalsFor(ride: Leg.Ride, arrivals: List<Arrival>, now: Instant): List<List<Arrival>> {
     val there = legs.getOrNull(legs.indexOf(ride) - 1)?.end ?: ride.start
-    val from = if (ride == rides.first() && start <= now.plusSeconds(15 * 60)) now else maxOf(now, there)
+    val from = if (ride == rides.first() && isSoon(now)) now else maxOf(now, there)
     val own = ride.arrivalIn(arrivals)
     return byLine(arrivals.filter { it === own || it.line.routeId in ride.routes && it.time >= from }).take(4)
+}
+
+/** The nearest arrivals of the first line itself, empty when the trip is not soon. */
+fun Itinerary.firstLineArrivals(arrivals: List<Arrival>, now: Instant): List<Arrival> {
+    val ride = rides.firstOrNull()?.takeIf { isSoon(now) } ?: return emptyList()
+    val own = ride.arrivalIn(arrivals)
+    return arrivals.filter { it === own || it.line.routeId == ride.line.routeId }
 }
 
 /** The arrival of this very trip among those at the stop where the ride begins. */

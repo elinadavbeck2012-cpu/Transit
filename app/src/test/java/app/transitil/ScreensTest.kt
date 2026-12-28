@@ -219,7 +219,7 @@ class ScreensTest {
         var refreshed = 0
         show("stop") { Stop(arrivals(), { opened = it }, { refreshed++ }) }
         compose.onNodeWithText("זמן אמת נבדק לפני 10 שנ׳").assertIsDisplayed()
-        compose.onNodeWithText("(סטה מהמסלול)", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("סטה מהמסלול", substring = true).assertIsDisplayed()
         compose.onNodeWithText("פירוט").performClick()
         compose.onNodeWithText("זמן אמת · מתעכב, איחור של 5 דק׳").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/screens/stop-open.png")
@@ -504,6 +504,19 @@ class ScreensTest {
         assertEquals(RouteRequest(place), request)
     }
 
+    /** The nearest vehicle is shown although the walk is longer, and only three after it. */
+    @Test fun routeShowsTheNearestArrival() {
+        val first = trip().rides.first()
+        val list = listOf(1L to ArrivalStatus.LATE, 12L to ArrivalStatus.ON_TIME, 25L to ArrivalStatus.LATE, 40L to ArrivalStatus.SCHEDULED, 55L to ArrivalStatus.SCHEDULED)
+            .map { (minutes, status) -> Arrival(first.line, now.plusSeconds(minutes * 60), status, now.plusSeconds(minutes * 60 - 1200), if (status == ArrivalStatus.LATE) 4 else 0) }
+        show("route-nearest") { Route(RouteState.Found(listOf(trip()), now), arrivals = mapOf(100 to StopArrivals(100, list, LiveState.OK, now, now))) }
+        compose.onNodeWithText("1 דק׳").assertExists()
+        listOf("12 דק׳, זמן אמת · בזמן", "25 דק׳, זמן אמת · מתעכב, איחור של 4 דק׳", "40 דק׳, לפי לוח זמנים")
+            .forEach { compose.onNodeWithContentDescription(it).assertExists() }
+        compose.onNodeWithContentDescription("55 דק׳", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("הליכה לתחנה", substring = true).assertExists()
+    }
+
     /** Two lines that fit, one of them with later times. */
     @Test fun tripWithSeveralLines() {
         val first = trip().rides.first()
@@ -513,8 +526,8 @@ class ScreensTest {
             Arrival(line, now.plusSeconds(minutes * 60), if (live) ArrivalStatus.ON_TIME else ArrivalStatus.SCHEDULED, now.plusSeconds(minutes * 60 - 1200), if (live) 0 else null)
         val list = listOf(arrival(first.line, 3, true), arrival(other, 19, true), arrival(first.line, 23, true), arrival(first.line, 42, false), arrival(other, 38, false))
         show("trip-lines") { TripScreen(whole, "אלף 10", mapOf(100 to StopArrivals(100, list, LiveState.OK, now, now)), true, null, none, {}, { _, _ -> }, {}, {}, now) }
-        compose.onNodeWithText("(זמן אמת)", substring = true).assertExists()
-        compose.onNodeWithText("הבאים לפי לוח זמנים", substring = true).assertExists()
+        compose.onNodeWithContentDescription("23 דק׳, זמן אמת · בזמן").assertExists()
+        compose.onNodeWithContentDescription("38 דק׳, לפי לוח זמנים").assertExists()
         compose.onNodeWithText("כל הקווים שמתאימים", substring = true).assertExists()
     }
 

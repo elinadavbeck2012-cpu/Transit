@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -139,21 +143,35 @@ fun ArrivalRow(arrival: Arrival, now: Instant, stopId: Int, onClick: () -> Unit)
 @Composable
 fun LastText() = Text(stringResource(R.string.last_today), style = MaterialTheme.typography.titleSmall)
 
-/** The times after the first one, each with where it comes from. */
+/** The arrivals after the first one: small, each in the colour of its own state, with the word for it below. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun laterText(later: List<Arrival>, now: Instant): String {
+private fun LaterTimes(later: List<Arrival>, now: Instant, modifier: Modifier = Modifier) = FlowRow(
+    modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    val dark = MaterialTheme.colorScheme.background.let { it.red + it.green + it.blue < 1.5f }
     val today = now.atZone(IsraelZone).toLocalDate()
-    val times = later.take(3).map { it to whenText(it.time, today) }
-    return when {
-        times.none { it.first.isLive } -> stringResource(R.string.next_planned, times.joinToString(", ") { it.second })
-        times.all { it.first.isLive && it.first.status != ArrivalStatus.OFF_ROUTE } -> stringResource(R.string.next_live, times.joinToString(", ") { it.second })
-        else -> {
-            val marked = times.map { (a, text) -> stringResource(when {
-                    a.status == ArrivalStatus.OFF_ROUTE -> R.string.mark_off_route
-                    a.isLive -> R.string.mark_live
-                    else -> R.string.mark_planned
-                }, text) }
-            stringResource(R.string.next_mixed, marked.joinToString(", "))
+    later.take(LATER_SHOWN).forEach { arrival ->
+        val (back, front) = arrival.status.colors(dark)
+        val time = if (Duration.between(now, arrival.time) < Duration.ofHours(1)) waitText(arrival.time, now) else whenText(arrival.time, today)
+        val spoken = time + ", " + statusText(arrival)
+        Column(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                Modifier.background(back, RoundedCornerShape(7.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                Arrangement.spacedBy(3.dp), Alignment.CenterVertically,
+            ) {
+                if (arrival.isLive) Icon(painterResource(R.drawable.ic_live), null, Modifier.size(9.dp), tint = front)
+                Text(time, color = front, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            Text(
+                stringResource(when (arrival.status) {
+                    ArrivalStatus.SCHEDULED -> R.string.short_planned
+                    ArrivalStatus.OFF_ROUTE -> R.string.short_off_route
+                    ArrivalStatus.LATE -> R.string.short_late
+                    ArrivalStatus.ON_TIME -> R.string.short_on_time
+                }),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -171,7 +189,7 @@ fun LineArrivals(arrivals: List<Arrival>, now: Instant, stopId: Int, onArrival: 
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
-                Text(laterText(later, now), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                LaterTimes(later, now, Modifier.weight(1f).padding(vertical = 4.dp))
                 Text(stringResource(if (open) R.string.hide else R.string.details), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             if (open) later.forEach { ArrivalRow(it, now, stopId) { onArrival(it) } }
@@ -181,17 +199,18 @@ fun LineArrivals(arrivals: List<Arrival>, now: Instant, stopId: Int, onArrival: 
 
 /** The short form shown under a nearby stop. */
 @Composable
-fun NextArrival(arrival: Arrival, now: Instant, later: List<Arrival> = emptyList()) = Row(
-    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+fun NextArrival(arrival: Arrival, now: Instant, later: List<Arrival> = emptyList()) = Column(
+    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(6.dp),
 ) {
-    LineBadge(arrival.line.number, arrival.line.mode)
-    Column(Modifier.weight(1f)) {
-        Text(arrival.line.description, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(statusText(arrival), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (later.isNotEmpty()) Text(laterText(later.take(2), now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LineBadge(arrival.line.number, arrival.line.mode)
+        Column(Modifier.weight(1f)) {
+            Text(arrival.line.description, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(statusText(arrival), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TimePill(arrival, now)
     }
-    TimePill(arrival, now)
+    if (later.isNotEmpty()) LaterTimes(later, now, Modifier.align(Alignment.End))
 }
 
 /** Says whether live times are available and how old they are. Counts by itself between checks. */
@@ -231,3 +250,4 @@ fun ArrivalList(state: StopArrivals?, onRefresh: () -> Unit, onArrival: (Arrival
 }
 
 private const val MAX_LATER = 6
+private const val LATER_SHOWN = 3

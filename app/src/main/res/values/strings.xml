@@ -176,12 +176,11 @@
     <string name="tag_last">האחרון ליום הזה</string>
     <string name="last_note">היציאה המאוחרת ביותר עד 4:00 בבוקר, לפי לוח זמנים. כדאי לא לסמוך על הדקה האחרונה.</string>
     <string name="last_left">הנסיעה האחרונה ליום הזה כבר יצאה, בשעה %1$s.</string>
-    <string name="next_planned">הבאים לפי לוח זמנים: %1$s</string>
-    <string name="next_live">הבאים בזמן אמת: %1$s</string>
-    <string name="next_mixed">הבאים: %1$s</string>
-    <string name="mark_live">%1$s (זמן אמת)</string>
-    <string name="mark_off_route">%1$s (סטה מהמסלול)</string>
-    <string name="mark_planned">%1$s (לפי לוח)</string>
+    <string name="short_planned">לפי לוח</string>
+    <string name="short_on_time">בזמן</string>
+    <string name="short_late">באיחור</string>
+    <string name="short_off_route">סטה</string>
+    <string name="walk_to_stop">%1$d דק׳ הליכה לתחנה</string>
     <string name="details">פירוט</string>
     <string name="hide">הסתרה</string>
     <string name="fitting_lines">כל הקווים שמתאימים לנסיעה הזאת</string>
