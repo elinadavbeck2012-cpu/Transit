@@ -192,6 +192,11 @@ class ScreensTest {
         compose.onNodeWithText("אלף/רחוב 1").assertIsDisplayed()
     }
 
+    @Test fun searchBeforeTheFirstAnswer() {
+        show("search-working") { SearchScreen("א", SearchResults(), none, {}, {}, {}, {}, {}, {}) }
+        compose.onNodeWithText("מחפש…").assertIsDisplayed()
+    }
+
     @Test fun searchNothing() {
         show("search-empty") { SearchScreen("קקק", SearchResults("קקק", placesStatus = PlacesStatus.DONE), none, {}, {}, {}, {}, {}, {}) }
         compose.onNodeWithText("לא נמצאו תוצאות", substring = true).assertIsDisplayed()

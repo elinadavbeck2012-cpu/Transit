@@ -67,33 +67,40 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             .map { it.first }
     }
 
+    private class Named(val stop: Stop, val name: String, val all: String)
+
+    /** The names of all stops, kept in memory so that every letter gets its answer at once. */
+    private val named: List<Named> by lazy {
+        db.list("$STOP where kind >= 0 and kind != $RAIL and parent is null") { c ->
+            val stop = c.stop()
+            val name = SearchText.normalize(stop.name)
+            Named(stop, name, " $name ${SearchText.normalize(stop.city)} ")
+        }
+    }
+
+    /** Reads the names before the first letter is typed. */
+    fun warmUp() { named.size }
+
     fun searchStops(query: String, near: GeoPoint?, limit: Int): List<Stop> {
         val tokens = SearchText.tokens(query)
         if (tokens.isEmpty()) return emptyList()
         val byCode = tokens.singleOrNull()?.toIntOrNull()
             ?.let { code -> db.list("$STOP where code = ? and kind >= 0 and kind != $RAIL", code) { it.stop() } }.orEmpty()
-        val where = tokens.joinToString(" and ") { "norm like ?" }
-        val byName = db.list(
-            "$STOP where kind >= 0 and kind != $RAIL and parent is null and $where",
-            *tokens.map { "%$it%" }.toTypedArray(),
-        ) { it.stop() }
         val joined = tokens.joinToString(" ")
-        val ranked = byName.sortedWith(
-            compareBy<Stop> { stop ->
-                val name = SearchText.normalize(stop.name)
-                val words = name.split(' ') + SearchText.tokens(stop.city)
-                val fit = when {
-                    !tokens.all { t -> words.any { it.startsWith(t) } } -> 3
-                    // With a known position the nearest match is more useful than the closest spelling.
-                    near != null || name == joined -> 0
-                    name.startsWith(joined) -> 1
-                    else -> 2
-                }
-                // "הרצל" is more likely the street than the beginning of "הרצליה".
-                if (tokens.all { it in words }) fit else fit + 4
-            }.thenBy { near?.metersTo(it.point) ?: 0.0 }.thenBy { it.name },
-        )
-        return (byCode + ranked).distinctBy { it.id }.take(limit)
+        // Each stop is weighed once. The first letters fit thousands of them, and weighing inside the comparison took seconds.
+        class Match(val stop: Stop, val fit: Int, val meters: Double)
+        val ranked = named.asSequence().filter { n -> tokens.all { it in n.all } }.map { n ->
+            val fit = when {
+                !tokens.all { " $it" in n.all } -> 3
+                // With a known position the nearest match is more useful than the closest spelling.
+                near != null || n.name == joined -> 0
+                n.name.startsWith(joined) -> 1
+                else -> 2
+            }
+            // "הרצל" is more likely the street than the beginning of "הרצליה".
+            Match(n.stop, if (tokens.all { " $it " in n.all }) fit else fit + 4, near?.metersTo(n.stop.point) ?: 0.0)
+        }.sortedWith(compareBy<Match> { it.fit }.thenBy { it.meters }.thenBy { it.stop.name }).map { it.stop }
+        return (byCode.asSequence() + ranked).distinctBy { it.id }.take(limit).toList()
     }
 
     /** Lines whose number matches, nearest first. One row per licensed line. */

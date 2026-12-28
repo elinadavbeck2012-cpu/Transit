@@ -37,6 +37,9 @@ class StreetSearch(open: () -> InputStream) {
         return list
     }
 
+    /** Reads the list before the first letter is typed. */
+    fun warmUp() { loose.size }
+
     fun search(query: String, near: GeoPoint?, limit: Int): StreetMatches {
         val typed = key(query).trim().split(' ').filter { it.isNotEmpty() }
         val words = if (typed.size > 1 && typed[0] in STREET_WORDS) typed.drop(1) else typed
@@ -91,8 +94,10 @@ class StreetSearch(open: () -> InputStream) {
             streets.none { key(it.name) == key(place.name) && it.point.metersTo(place.point) < SAME_STREET_M }
         }
 
-        private val VOWELS = Regex("(?<=[^ ])[וי]")
-        private fun loosen(key: String) = key.replace(VOWELS, "")
+        /** Without vav and yod, except where they begin a word. */
+        private fun loosen(key: String) = buildString(key.length) {
+            key.forEachIndexed { i, c -> if (c != 'ו' && c != 'י' || i == 0 || key[i - 1] == ' ') append(c) }
+        }
 
         private const val SAME_STREET_M = 5_000
     }

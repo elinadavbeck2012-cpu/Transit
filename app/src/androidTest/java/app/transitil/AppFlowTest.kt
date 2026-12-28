@@ -37,6 +37,8 @@ class AppFlowTest {
         // Other apps of the emulator crash now and then, and the window about it covers this one.
         device.executeShellCommand("settings put global hide_error_dialogs 1")
         device.findObject(By.text("Close app"))?.click()
+        // Left open by a test that failed, it would cover the screen for all that follow.
+        device.executeShellCommand("cmd statusbar collapse")
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
@@ -169,7 +171,14 @@ class AppFlowTest {
     }
 
     @Test fun c_addressShowsStopsAround() {
-        search("הרצל")
+        search("")
+        // Letter by letter, as people type. Each one must not hold up the next.
+        for (n in 1..4) {
+            type("הרצל".take(n))
+            Thread.sleep(150)
+        }
+        assertTrue("no stops while typing", device.wait(Until.hasObject(By.textContains("הרצל/")), 4_000))
+        Thread.sleep(3_000)
         // Addresses and stops are both in view above the keyboard, and nobody pressed its search button.
         assertTrue("the keyboard is closed", keyboardOpen())
         find(By.text("כתובות ומקומות"))
@@ -411,8 +420,8 @@ class AppFlowTest {
         }
         device.openNotification()
         Thread.sleep(2_000)
-        readScreenAfresh()
-        find(By.text("כך נראית התראה"))
+        // The test tool does not always see the open shade, so the system is asked, and the picture shows the rest.
+        assertTrue("no example", "כך נראית התראה" in device.executeShellCommand("dumpsys notification --noredact"))
         shot("37-alert-example")
         device.pressBack()
         // The notice may still hang over the top of the screen, where the next tap goes.

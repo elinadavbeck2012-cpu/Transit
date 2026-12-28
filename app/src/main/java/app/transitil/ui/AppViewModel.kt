@@ -63,6 +63,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -179,6 +181,10 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private fun TimetableDb.nearbyWithLines(point: GeoPoint, limit: Int) =
         nearby(point, limit).map { NearbyStop(it, it.point.metersTo(point).toInt(), linesAt(it.id)) }
 
+    init {
+        viewModelScope.launch(Dispatchers.IO) { timetable.collect { (it as? TimetableState.Ready)?.db?.warmUp() } }
+    }
+
     private val query = MutableStateFlow("")
     private val retry = MutableStateFlow(0)
     val queryText: StateFlow<String> = query
@@ -203,6 +209,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 val db = (state as? TimetableState.Ready)?.db
                 val hasLetters = q.any { it.isLetter() }
                 val found = if (hasLetters) services.streets.search(q, near, 40) else StreetMatches(emptyList(), null)
+                // Another letter may have come meanwhile, and then this answer is of no use.
+                currentCoroutineContext().ensureActive()
                 val asksService = q.length >= 3 && hasLetters
                 // Places from the answer before this letter stay in view while they still fit.
                 val kept = if (found.house != null) emptyList() else StreetSearch.others(found.streets, answered.filter { it.fits(q) })

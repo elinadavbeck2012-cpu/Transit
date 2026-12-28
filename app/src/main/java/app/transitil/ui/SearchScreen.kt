@@ -142,6 +142,8 @@ fun SearchScreen(
                 }
                 else -> Unit
             }
+            // Before the first answer there is nothing to show, and an empty screen looks broken.
+            if (results.query.isEmpty()) item { Hint(stringResource(R.string.search_working)) }
             if (results.isEmpty) item { Hint(stringResource(R.string.search_empty)) }
         }
     }

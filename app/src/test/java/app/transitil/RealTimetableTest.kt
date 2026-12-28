@@ -43,6 +43,15 @@ class RealTimetableTest {
         println("REAL " + timed("name2") { db.searchStops("הרצל רחובות", null, 6) }.map { it.name + "|" + it.city })
         println("REAL " + timed("line 1") { db.searchLines("1", jerusalem, 6) }.map { it.number + "|" + it.description + "|" + it.agency })
         println("REAL " + timed("line 14א") { db.searchLines("14א", null, 6) }.map { it.number + "|" + it.description })
+        // Letter by letter, as people type. The first letter fits most of the country and once held up all that followed.
+        val streets = app.transitil.data.StreetSearch { java.io.File("src/main/assets/streets.bin").inputStream() }
+        for (typed in listOf("ה", "הר", "הרצ", "הרצל")) {
+            val began = System.nanoTime()
+            val stops = timed("stops for $typed") { db.searchStops(typed, jerusalem, 100) }
+            timed("streets for $typed") { streets.search(typed, jerusalem, 40) }
+            assertTrue(typed, stops.isNotEmpty())
+            if (typed != "ה") assertTrue("$typed is slow", System.nanoTime() - began < 150_000_000)
+        }
         val near = timed("nearby") { db.nearby(jerusalem, 6) }
         println("REAL " + near.map { it.name })
         println("REAL " + timed("linesAt") { db.linesAt(code.first().id) }.map { it.number + ">" + it.description })

@@ -47,6 +47,7 @@ open class TransitApp : Application() {
         super.onCreate()
         services = createServices()
         scope.launch { services.timetable.start() }
+        scope.launch { services.streets.warmUp() }
         scheduleWork()
     }
 
