@@ -89,6 +89,8 @@ fun RouteScreen(
     onStopsNear: () -> Unit, onAbout: () -> Unit, now: Instant = Instant.now(),
     /** Null when the destination is already saved. */
     onSavePlace: (() -> Unit)? = null,
+    /** Opens the trains, or closes them when the route is by train. */
+    onTrains: () -> Unit = {},
 ) {
     /** 1 to leave at a time, 2 to arrive by one, 0 when closed. */
     var choosingTime by rememberSaveable { mutableIntStateOf(0) }
@@ -100,7 +102,8 @@ fun RouteScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
-                Text(stringResource(R.string.route_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(if (request.trains) R.string.trains else R.string.route_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                if (request.trains) ExitTrains(onTrains)
             }
         }
         item {
@@ -195,7 +198,8 @@ fun RouteScreen(
         }
         item {
             if (onSavePlace != null) TextButton(onSavePlace) { Text(stringResource(R.string.save_destination)) }
-            TextButton(onStopsNear) { Text(stringResource(R.string.stops_near_destination)) }
+            if (!request.trains) TextButton(onTrains) { Text(stringResource(R.string.trains_instead)) }
+            if (!request.trains) TextButton(onStopsNear) { Text(stringResource(R.string.stops_near_destination)) }
         }
     }
     if (choosingTime != 0) TimeDialog(request, choosingTime == 2, now, { choosingTime = 0 }) { choosingTime = 0; onChange(it) }
@@ -239,13 +243,13 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     }
                 }
                 Text(
-                    listOf(
+                    listOfNotNull(
                         when (trip.transfers) {
                             0 -> stringResource(R.string.direct)
                             1 -> stringResource(R.string.one_transfer)
                             else -> stringResource(R.string.transfers, trip.transfers)
                         },
-                        stringResource(R.string.walk_total, trip.walkMinutes),
+                        if (trip.walkMinutes == 0) null else stringResource(R.string.walk_total, trip.walkMinutes),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

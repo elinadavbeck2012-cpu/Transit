@@ -96,6 +96,8 @@ data class SearchResults(
 data class RouteRequest(val to: Place, val from: Place? = null, val time: Instant? = null, val arriveBy: Boolean = false,
     /** Look for the last way to go. Then [time] is four in the morning, when the day ends. */
     val last: Boolean = false,
+    /** Between two railway stations, by train only. */
+    val trains: Boolean = false,
 )
 
 sealed interface RouteState {
@@ -137,6 +139,10 @@ data class FavoriteLine(val saved: SavedLine, val line: LineRef?)
 data class FavoritesState(val stops: List<FavoriteStop>, val lines: List<FavoriteLine>, val matched: Boolean) {
     val stopIds = stops.flatMapTo(HashSet()) { listOfNotNull(it.saved.id, it.details?.stop?.id) }
     val lineKeys = lines.mapTo(HashSet()) { it.saved.key }
+    /** Saved stations and trains are on the screen of the trains. */
+    val stations get() = stops.mapNotNull { it.details?.stop }.filter { it.mode == Mode.RAIL }
+    val trains get() = lines.mapNotNull { it.line }.filter { it.mode == Mode.RAIL }
+    fun withoutTrains() = copy(stops = stops.filter { it.details?.stop?.mode != Mode.RAIL }, lines = lines.filter { it.line?.mode != Mode.RAIL })
 }
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -288,7 +294,11 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private var planning: Job? = null
 
     fun setRoute(request: RouteRequest) {
-        if (request.to != routeRequest.value?.to) remember(request.to)
+        if (request.trains) {
+            trainFrom.value = stationAt(request.from)
+            trainTo.value = stationAt(request.to)
+            routeRequest.value?.takeIf { !it.trains }?.let { beforeTrains = it }
+        } else if (request.to != routeRequest.value?.to) remember(request.to)
         routeRequest.value = request
         plan()
     }
@@ -323,7 +333,9 @@ class AppViewModel(private val services: Services) : ViewModel() {
             val asked = Instant.now()
             val time = request.time ?: asked
             routeState.value = try {
-                val all = services.routes.plan(from, request.to.point, time, request.arriveBy)
+                val all = if (request.trains) {
+                    services.routes.planTrains(stationAt(request.from)?.id ?: throw IOException("no station"), stationAt(request.to)?.id ?: throw IOException("no station"), time, request.arriveBy)
+                } else services.routes.plan(from, request.to.point, time, request.arriveBy)
                 if (request.last) {
                     val best = lastItineraries(all, asked.minusSeconds(60))
                     val left = if (best.isEmpty()) all.filter { it.rides.isNotEmpty() }.maxOfOrNull { it.start } else null
@@ -352,6 +364,45 @@ class AppViewModel(private val services: Services) : ViewModel() {
                     routes = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(3600), leg.start.plusSeconds(3 * 3600)).mapTo(hashSetOf(leg.line.routeId)) { it.routeId })
             })
         }
+    }
+
+    // Trains
+
+    private val stations: StateFlow<List<Stop>> = timetable.map { (it as? TimetableState.Ready)?.db?.trainStations().orEmpty() }
+        .flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val trainFrom = MutableStateFlow<Stop?>(null)
+    val trainTo = MutableStateFlow<Stop?>(null)
+    private fun stationAt(place: Place?) = stations.value.firstOrNull { it.point == place?.point }
+    private fun nearestStation(point: GeoPoint?) = point?.let { p -> stations.value.minByOrNull { it.point.metersTo(p) } }
+
+    val trains: StateFlow<TrainsState> = combine(trainFrom, trainTo, stations, location) { from, to, all, me ->
+        TrainsState(from ?: me?.let { p -> all.minByOrNull { it.point.metersTo(p) } }, from != null, to, all)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), TrainsState())
+
+    val trainArrivals: StateFlow<StopArrivals?> = trains.map { it.origin?.id }.distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf<StopArrivals?>(null) else arrivalsAt(id, false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
+
+    /** Starts from the stations around the ends of a route that was looked for without trains. */
+    fun trainsFor(request: RouteRequest) {
+        trainFrom.value = nearestStation(request.from?.point)
+        trainTo.value = nearestStation(request.to.point)
+    }
+
+    /** The route that was open before the trains. */
+    private var beforeTrains: RouteRequest? = null
+    fun leaveTrains() {
+        if (routeRequest.value?.trains == true) beforeTrains?.let(::setRoute)
+        beforeTrains = null
+    }
+
+    /** False when a station is still missing. */
+    fun searchTrains(): Boolean {
+        val state = trains.value
+        val from = state.origin ?: return false
+        val to = state.destination?.takeIf { it.id != from.id } ?: return false
+        setRoute(RouteRequest(to.asPlace(), from.asPlace(), trains = true))
+        return true
     }
 
     // Alerts
@@ -458,7 +509,7 @@ class AppViewModel(private val services: Services) : ViewModel() {
 
     /** Arrivals at the first favourites. More would come close to the limit of the live source. */
     val favoriteArrivals: StateFlow<Map<Int, StopArrivals>> = favorites
-        .map { state -> state?.stops.orEmpty().mapNotNull { it.details?.stop?.id }.take(4) }
+        .map { state -> state?.withoutTrains()?.stops.orEmpty().mapNotNull { it.details?.stop?.id }.take(4) }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
             if (ids.isEmpty()) flowOf(emptyMap())

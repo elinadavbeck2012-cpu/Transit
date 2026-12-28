@@ -53,7 +53,7 @@ class FavoritesTest {
     }
 
     @Test fun `every line and train can be found again by its key`() {
-        val all = db.nearby(here, 50).flatMap { db.linesAt(it.id) }.distinctBy { it.key }
+        val all = (db.nearby(here, 50) + db.trainStations()).flatMap { db.linesAt(it.id) }.distinctBy { it.key }
         assertTrue(all.any { it.mode == Mode.RAIL })
         all.forEach { assertEquals(it.key, db.lineByKey(it.key)?.key) }
         assertNull(db.lineByKey("999999|5|אין"))

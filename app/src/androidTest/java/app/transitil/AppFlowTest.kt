@@ -13,6 +13,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Before
@@ -211,10 +212,10 @@ class AppFlowTest {
         type("5200")
         Thread.sleep(3_000)
         tap(By.textContains("בנייני האומה"))
-        find(By.textContains("יוצא הכי מאוחר"))
+        find(By.textContains("האחרון ליום הזה"))
         shot("26-route-from-stop")
         tap(By.desc("החלפה בין מוצא ליעד"))
-        find(By.textContains("יוצא הכי מאוחר"))
+        find(By.textContains("האחרון ליום הזה"))
         repeat(4) { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20) }
         tap(By.text("תחנות ליד היעד"))
         find(By.text("תחנות ליד המקום"))
@@ -323,6 +324,30 @@ class AppFlowTest {
         assertTrue("the map did not load after the connection returned", loaded)
     }
 
+    @Test fun h2_trainsAreOnTheirOwn() {
+        tap(By.text("רכבות"))
+        find(By.text("חיפוש רכבות"))
+        assertTrue("the bar is still there", device.wait(Until.gone(By.text("מועדפים")), wait))
+        // The nearest station is chosen by itself, once the location was allowed.
+        find(By.textStartsWith("הרכבות הקרובות מ"))
+        shot("44-trains", 6_000)
+        tapHighest(By.text("בחירת תחנה"))
+        find(By.text("תחנת יעד"))
+        type("ירושלים")
+        shot("45-station")
+        tap(By.textStartsWith("ירושלים/יצחק נבון"))
+        tap(By.text("חיפוש רכבות"))
+        find(By.textContains("מגיע ראשון"))
+        shot("46-train-routes", 4_000)
+        tap(By.text("קו אחרון"))
+        find(By.textContains("האחרון ליום הזה"))
+        shot("47-last-train")
+        tap(By.text("יציאה"))
+        find(By.text("לאן נוסעים?"))
+        search("יצחק נבון")
+        assertNull("a station in the search for buses", device.findObject(By.textStartsWith("ירושלים/יצחק נבון")))
+    }
+
     @Test fun i_starsAndTheFavoritesTab() {
         search("5200")
         tap(By.textContains("בנייני האומה"))
@@ -401,6 +426,8 @@ class AppFlowTest {
             allow.click()
         }
         device.openNotification()
+        Thread.sleep(2_000)
+        readScreenAfresh()
         find(By.text("כך נראית התראה"))
         shot("37-alert-example")
         device.pressBack()

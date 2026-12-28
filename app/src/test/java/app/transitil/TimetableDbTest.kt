@@ -19,7 +19,14 @@ class TimetableDbTest {
     private val here = GeoPoint(32.0, 34.8)
 
     @Test fun `nearby shows active stops by distance and the station instead of its platform`() {
-        assertEquals(listOf(100, 101, 200, 105), db.nearby(here, 10).map { it.id })
+        assertEquals(listOf(100, 101, 200), db.nearby(here, 10).map { it.id })
+    }
+
+    @Test fun `railway stations are listed only among the trains`() {
+        assertEquals(setOf(105, 106), db.trainStations().map { it.id }.toSet())
+        assertTrue(db.searchStops("תחנת דרום", null, 5).isEmpty())
+        assertTrue(db.searchStops("5007", null, 5).isEmpty())
+        assertEquals(106, db.savedStop(106, null)?.id)
     }
 
     @Test fun `stop search ignores quotes and finds by city and code`() {
@@ -63,7 +70,7 @@ class TimetableDbTest {
     @Test fun `map data is valid and has no platforms or closed stops`() {
         val features = JSONObject(db.stopsGeoJson()).getJSONArray("features")
         val ids = (0 until features.length()).map { features.getJSONObject(it).getJSONObject("properties").getInt("id") }
-        assertEquals(setOf(100, 101, 103, 105, 106, 200), ids.toSet())
+        assertEquals(setOf(100, 101, 103, 200), ids.toSet())
     }
 
     @Test fun `timetable expires the day after its last date`() {

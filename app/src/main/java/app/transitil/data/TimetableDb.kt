@@ -15,6 +15,9 @@ val IsraelZone: ZoneId = ZoneId.of("Asia/Jerusalem")
 fun serviceDayStart(date: LocalDate): Instant = date.atTime(12, 0).atZone(IsraelZone).toInstant().minusSeconds(12 * 3600)
 
 /** Night lines run until about four in the morning, and belong to the evening before. */
+/** The kind of a railway station in the stop table. */
+private const val RAIL = 2
+
 internal fun nextMorning(time: Instant): Instant {
     val local = time.atZone(IsraelZone)
     val four = local.toLocalDate().atTime(4, 0).atZone(IsraelZone)
@@ -46,7 +49,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
     fun stopsGeoJson(): String = buildString {
         append("""{"type":"FeatureCollection","features":[""")
         var first = true
-        db.rawQuery("select id, name, lat, lon, kind from stop where kind >= 0 and parent is null", null).use { c ->
+        db.rawQuery("select id, name, lat, lon, kind from stop where kind >= 0 and kind != $RAIL and parent is null", null).use { c ->
             while (c.moveToNext()) {
                 if (!first) append(',')
                 first = false
@@ -65,11 +68,14 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
     /** The stop, or its station when it is a platform. */
     fun station(id: Int): Stop? = stop(id)?.let { s -> s.parent?.let(::stop) ?: s }
 
+    /** Railway stations. Everything else that lists or finds stops leaves them out, because trains have screens of their own. */
+    fun trainStations(): List<Stop> = db.list("$STOP where kind = $RAIL and parent is null order by name") { it.stop() }
+
     fun nearby(point: GeoPoint, limit: Int, radiusMeters: Int = 1500): List<Stop> {
         val dLat = radiusMeters / 110_574.0
         val dLon = radiusMeters / (111_320 * cos(Math.toRadians(point.lat)))
         return db.list(
-            "$STOP where kind >= 0 and parent is null and lat between ? and ? and lon between ? and ?",
+            "$STOP where kind >= 0 and kind != $RAIL and parent is null and lat between ? and ? and lon between ? and ?",
             micro(point.lat - dLat), micro(point.lat + dLat), micro(point.lon - dLon), micro(point.lon + dLon),
         ) { it.stop() }
             .map { it to it.point.metersTo(point) }
@@ -83,10 +89,10 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
         val tokens = SearchText.tokens(query)
         if (tokens.isEmpty()) return emptyList()
         val byCode = tokens.singleOrNull()?.toIntOrNull()
-            ?.let { code -> db.list("$STOP where code = ? and kind >= 0", code) { it.stop() } }.orEmpty()
+            ?.let { code -> db.list("$STOP where code = ? and kind >= 0 and kind != $RAIL", code) { it.stop() } }.orEmpty()
         val where = tokens.joinToString(" and ") { "norm like ?" }
         val byName = db.list(
-            "$STOP where kind >= 0 and parent is null and $where",
+            "$STOP where kind >= 0 and kind != $RAIL and parent is null and $where",
             *tokens.map { "%$it%" }.toTypedArray(),
         ) { it.stop() }
         val joined = tokens.joinToString(" ")

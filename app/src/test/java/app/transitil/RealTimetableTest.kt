@@ -48,14 +48,16 @@ class RealTimetableTest {
         println("REAL " + timed("linesAt") { db.linesAt(code.first().id) }.map { it.number + ">" + it.description })
         val herzl = timed("whole words first") { db.searchStops("הרצל", app.transitil.data.GeoPoint(32.0838, 34.798), 20) }
         assertTrue(herzl.toString(), herzl.all { "הרצל" in app.transitil.data.SearchText.tokens(it.name) })
-        val rail = timed("rail") { db.searchStops("ירושלים יצחק נבון", null, 3) }
+        val rail = timed("rail") { db.trainStations() }.also { assertTrue(it.size > 60) }.filter { "נבון" in it.name }
+        assertTrue(db.searchStops("ירושלים יצחק נבון", null, 100).none { it.mode == app.transitil.data.Mode.RAIL })
+        fun byCode(code: String) = db.trainStations().firstOrNull { it.code == code.toInt() } ?: db.searchStops(code, null, 1).first()
         println("REAL $rail " + db.linesAt(rail.first().id).map { it.description })
         val line = timed("line") { db.line(db.linesAt(code.first().id).first().routeId)!! }
         println("REAL ${line.number} " + line.directions.map { "${it.headsign} ${it.stops.size} stops ${it.path.size} points" })
         val now = java.time.Instant.now()
         println("REAL " + timed("upcoming") { db.upcoming(code.first().id, now) }.size)
         for (big in listOf("13907", "21256", "17038")) {
-            val stop = db.searchStops(big, null, 1).first()
+            val stop = byCode(big)
             println("REAL ${stop.name} " + timed("upcoming $big") { db.upcoming(db.station(stop.id)!!.id, now) }.size)
         }
         // The last trip of each line in the list must agree with the timetable page of that line.
@@ -70,7 +72,7 @@ class RealTimetableTest {
         // Answers of the live service, saved by hand as <stop number>.json.
         System.getenv("TRANSIT_LIVE_DIR")?.let(::File)?.listFiles { f -> f.name.matches(Regex("\\d+\\.json")) }?.forEach { file ->
             val at = java.time.LocalDateTime.parse(org.json.JSONObject(file.readText()).getString("response_time")).atZone(IsraelZone).toInstant()
-            val stop = db.station(db.searchStops(file.nameWithoutExtension, null, 1).first().id)!!
+            val stop = db.station(byCode(file.nameWithoutExtension).id)!!
             val live = parseLive(file.readText(), at)
             val merged = mergeArrivals(db.upcoming(stop.id, at), live, at)
             println("REAL ${stop.name}: ${live.vehicles.size} vehicles, live ${merged.count { it.isLive }}, of them in timetable ${merged.count { it.isLive && it.delayMinutes != null }}")

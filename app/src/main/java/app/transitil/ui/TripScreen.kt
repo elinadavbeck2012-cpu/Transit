@@ -47,6 +47,8 @@ import java.time.Instant
 fun TripScreen(
     trip: Itinerary, destination: String, arrivals: Map<Int, StopArrivals>, dark: Boolean, me: GeoPoint?, padding: PaddingValues,
     onBack: () -> Unit, onLine: (LineRef, Int?) -> Unit, onRefresh: () -> Unit, onAbout: () -> Unit, now: Instant = Instant.now(),
+    /** Set when this is a trip among the trains. */
+    onExitTrains: (() -> Unit)? = null,
 ) {
     val today = now.atZone(IsraelZone).toLocalDate()
     val path = remember(trip) { trip.legs.flatMap { it.path } }
@@ -68,6 +70,7 @@ fun TripScreen(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (onExitTrains != null) ExitTrains(onExitTrains)
         }
         Box(Modifier.fillMaxWidth().weight(.6f)) {
             TransitMap(

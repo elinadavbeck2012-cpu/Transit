@@ -46,6 +46,8 @@ release_ok=1
 if [ -f release-1.apk ]; then
   "$adb" uninstall app.transitil.test >/dev/null; "$adb" uninstall app.transitil >/dev/null
   "$adb" logcat -b crash -c
+  # A failed test may leave the notifications open, over everything below.
+  "$adb" shell cmd statusbar collapse || true
   # Version 1 finds version 2 on a local server, downloads it and installs it, as a real update does.
   mkdir -p update && cp release-2.apk update/
   .github/app-manifest.sh update/release-2.apk 2 9.9.9 > update/app.json

@@ -59,20 +59,30 @@ data class Itinerary(val legs: List<Leg>) {
 interface RoutePlanner {
     /** Times come from timetables. Throws [IOException] when there is no usable answer; an empty list means no route. */
     suspend fun plan(from: GeoPoint, to: GeoPoint, time: Instant, arriveBy: Boolean): List<Itinerary>
+
+    /** The same between two railway stations, by their ids in the timetable, and only by train. [plan] has no trains. */
+    suspend fun planTrains(from: Int, to: Int, time: Instant, arriveBy: Boolean): List<Itinerary>
 }
 
 /** Terms: https://transitous.org/api/ */
 class TransitousRoutePlanner(private val http: OkHttpClient, private val endpoint: HttpUrl) : RoutePlanner {
     override suspend fun plan(from: GeoPoint, to: GeoPoint, time: Instant, arriveBy: Boolean): List<Itinerary> {
         fun GeoPoint.text() = "%.5f,%.5f".format(Locale.ROOT, lat, lon)
+        return ask(from.text(), to.text(), time, arriveBy, NO_TRAINS, 2700)
+    }
+
+    override suspend fun planTrains(from: Int, to: Int, time: Instant, arriveBy: Boolean) =
+        ask("il-Israel-MOT_$from", "il-Israel-MOT_$to", time, arriveBy, "RAIL", 0).filter { it.rides.isNotEmpty() }
+
+    private suspend fun ask(from: String, to: String, time: Instant, arriveBy: Boolean, modes: String, maxWalk: Int): List<Itinerary> {
         val url = endpoint.newBuilder()
-            .addQueryParameter("fromPlace", from.text()).addQueryParameter("toPlace", to.text())
+            .addQueryParameter("fromPlace", from).addQueryParameter("toPlace", to).addQueryParameter("transitModes", modes)
             // With microseconds, as newer phones give, the service plans for a time hours away.
             .addQueryParameter("time", time.truncatedTo(ChronoUnit.SECONDS).toString()).addQueryParameter("arriveBy", arriveBy.toString())
             .addQueryParameter("numItineraries", "6").addQueryParameter("language", "he")
             // The default of 15 minutes finds nothing for places far from a stop.
             .addQueryParameter("maxPreTransitTime", "1800").addQueryParameter("maxPostTransitTime", "1800")
-            .addQueryParameter("maxDirectTime", "2700").build()
+            .addQueryParameter("maxDirectTime", maxWalk.toString()).build()
         val response = http.newCall(Request.Builder().url(url).build()).await()
         return withContext(Dispatchers.IO) {
             response.use {
@@ -88,6 +98,8 @@ class TransitousRoutePlanner(private val http: OkHttpClient, private val endpoin
         }
     }
 }
+
+private const val NO_TRAINS = "BUS,COACH,TRAM,SUBWAY,FERRY,FUNICULAR,AERIAL_LIFT,CABLE_CAR,ODM,RIDE_SHARING,OTHER"
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONObject.time(key: String): Instant = OffsetDateTime.parse(getString(key)).toInstant()

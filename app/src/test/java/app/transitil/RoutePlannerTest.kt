@@ -69,6 +69,19 @@ class RoutePlannerTest {
         assertTrue(parsePlan(planJson().replaceFirst("\"cancelled\":false", "\"cancelled\":true")).isEmpty())
     }
 
+    @Test fun `trains are asked for between stations, and never with buses`() = runTest {
+        val server = MockWebServer().apply { start() }
+        repeat(2) { server.enqueue(MockResponse(body = planJson())) }
+        val planner = TransitousRoutePlanner(OkHttpClient(), server.url("/plan"))
+        planner.planTrains(37358, 42286, at("2027-01-05T08:00"), false)
+        val trains = server.takeRequest().url
+        assertEquals("il-Israel-MOT_37358", trains.queryParameter("fromPlace"))
+        assertEquals("RAIL", trains.queryParameter("transitModes"))
+        planner.plan(GeoPoint(32.0, 34.8), GeoPoint(32.1, 34.9), at("2027-01-05T08:00"), false)
+        assertFalse("RAIL" in server.takeRequest().url.queryParameter("transitModes")!!.split(","))
+        server.close()
+    }
+
     @Test fun `the time is sent in whole seconds`() {
         var sent: String? = null
         val http = OkHttpClient.Builder().addInterceptor { chain ->

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -49,6 +50,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.transitil.ui.TrainsScreen
+import app.transitil.ui.StationPicker
+import app.transitil.data.Stop
+import app.transitil.data.Mode
 import app.transitil.alerts.AlertNotices
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
@@ -111,6 +116,8 @@ private const val ABOUT = "about"
 private const val ROUTE = "route"
 private const val TRIP = "trip"
 private const val PLACE = "place"
+private const val TRAINS = "trains"
+private const val STATION = "station/{end}"
 private const val PICK = "pick/{end}"
 
 @Composable
@@ -142,6 +149,19 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         vm.mapTarget.value = target
         // Opening the tab would restore the screen that was open above the map, such as this same line or search.
         if (!nav.popBackStack(MAP, false)) nav.openTab(MAP, restore = false)
+    }
+
+    /** Trains are like an app of their own: no bar at the bottom, and a button to leave. */
+    fun openTrains() = nav.navigate(TRAINS) { launchSingleTop = true }
+    fun exitTrains() {
+        vm.leaveTrains()
+        if (!nav.popBackStack(TRAINS, true)) nav.popBackStack(HOME, false)
+    }
+
+    fun openStop(stop: Stop) {
+        if (stop.mode != Mode.RAIL) return showOnMap(MapTarget.AtStop(stop.id))
+        vm.trainFrom.value = stop
+        if (!nav.popBackStack(TRAINS, false)) openTrains()
     }
 
     /** Starts empty, so that saved places and recent destinations are in view. Going back to a search keeps its text. */
@@ -224,6 +244,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 ).forEach { (r, label, icon) ->
                     NavigationBarItem(route == r, { nav.openTab(r) }, { Icon(painterResource(icon), null) }, label = { Text(stringResource(label)) })
                 }
+                NavigationBarItem(false, ::openTrains, { Icon(painterResource(R.drawable.ic_train), null) }, label = { Text(stringResource(R.string.trains)) })
             }
         },
     ) { padding ->
@@ -271,11 +292,38 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
             composable(FAVORITES) {
                 val arrivals by vm.favoriteArrivals.collectAsStateWithLifecycle()
                 FavoritesScreen(
-                    favorites, arrivals, padding, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    favorites?.withoutTrains(), arrivals, padding, onStop = ::openStop,
                     onLine = { nav.navigate("line/${it.routeId}") }, onSearch = ::openSearch,
                     places = places, onPlace = ::routeTo, onEditPlace = { editPlace(it.draft()) },
                     onNewPlace = { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR) },
                 )
+            }
+            composable(TRAINS) {
+                val state by vm.trains.collectAsStateWithLifecycle()
+                val arrivals by vm.trainArrivals.collectAsStateWithLifecycle()
+                BackHandler(onBack = ::exitTrains)
+                val me by vm.location.collectAsStateWithLifecycle()
+                TrainsScreen(
+                    state, arrivals, favorites?.stations.orEmpty(), me, padding, favorites?.trains.orEmpty(), { nav.navigate("line/${it.routeId}") }, onExit = ::exitTrains,
+                    onPickFrom = { nav.navigate("station/from") }, onPickTo = { nav.navigate("station/to") },
+                    onSwap = { state.origin.let { from -> vm.trainFrom.value = state.destination; vm.trainTo.value = from } },
+                    onSearch = { if (vm.searchTrains()) nav.navigate(ROUTE) },
+                    onStation = { vm.trainFrom.value = it },
+                    onTrain = { nav.navigate("line/${it.line.routeId}?stop=${state.origin?.id ?: -1}") }, onRefresh = vm::refreshArrivals,
+                )
+            }
+            composable(STATION) { entry ->
+                val from = entry.arguments?.getString("end") == "from"
+                val state by vm.trains.collectAsStateWithLifecycle()
+                val me by vm.location.collectAsStateWithLifecycle()
+                StationPicker(if (from) R.string.station_from else R.string.station_to, state.stations, me, padding, { nav.popBackStack() }) { stop ->
+                    (if (from) vm.trainFrom else vm.trainTo).value = stop
+                    // Opened from the results, the choice changes them at once.
+                    if (nav.previousBackStackEntry?.destination?.route == ROUTE) vm.routeRequest.value?.let {
+                        vm.setRoute(if (from) it.copy(from = stop.asPlace()) else it.copy(to = stop.asPlace()))
+                    }
+                    nav.popBackStack()
+                }
             }
             composable(PLACE) {
                 val draft by vm.editing.collectAsStateWithLifecycle()
@@ -297,11 +345,21 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 RouteScreen(
                     request ?: return@composable, state, arrivals, denied, padding,
                     onBack = { nav.popBackStack() }, onChange = vm::setRoute,
-                    onPickFrom = { vm.setQuery(""); nav.navigate("pick/from") }, onPickTo = { vm.setQuery(""); nav.navigate("pick/to") },
+                    onPickFrom = { if (request?.trains == true) nav.navigate("station/from") else { vm.setQuery(""); nav.navigate("pick/from") } },
+                    onPickTo = { if (request?.trains == true) nav.navigate("station/to") else { vm.setQuery(""); nav.navigate("pick/to") } },
+                    onTrains = {
+                        request?.let {
+                            if (it.trains) exitTrains()
+                            else {
+                                vm.trainsFor(it)
+                                openTrains()
+                            }
+                        }
+                    },
                     onTrip = { vm.trip.value = it; nav.navigate(TRIP) }, onRetry = vm::plan,
                     onAskPermission = askPermission, onAppSettings = appSettings, onLocationSettings = locationSettings,
                     onStopsNear = { request?.let { showOnMap(MapTarget.AtPlace(it.to)) } }, onAbout = { nav.navigate(ABOUT) },
-                    onSavePlace = request?.to?.takeIf { to -> places.none { it.lat == to.point.lat && it.lon == to.point.lon } }
+                    onSavePlace = request?.takeIf { !it.trains }?.to?.takeIf { to -> places.none { it.lat == to.point.lat && it.lon == to.point.lon } }
                         ?.let { to -> { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR, to) } },
                 )
             }
@@ -315,6 +373,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     trip ?: return@composable, request?.to?.name ?: stringResource(R.string.destination), arrivals, dark, me, padding,
                     onBack = { nav.popBackStack() }, onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=${stop ?: -1}") },
                     onRefresh = vm::refreshArrivals, onAbout = { nav.navigate(ABOUT) },
+                    onExitTrains = if (request?.trains == true) ::exitTrains else null,
                 )
             }
             composable(PICK) { entry ->
@@ -369,7 +428,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 LineScreen(
                     state, dark, me, padding,
                     Boarding(setOfNotNull(chosen), arrivals?.takeIf { it.stopId == chosen }), vm::lineTimes,
-                    onBack = { nav.popBackStack() }, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    onBack = { nav.popBackStack() }, onStop = ::openStop,
                     onAbout = { nav.navigate(ABOUT) }, onRefresh = vm::refreshArrivals,
                 )
             }

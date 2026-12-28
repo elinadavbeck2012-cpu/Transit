@@ -1,6 +1,20 @@
 <resources>
     <string name="app_name">Transit</string>
     <string name="nav_home">בית</string>
+    <string name="trains">רכבות</string>
+    <string name="trains_exit">יציאה</string>
+    <string name="trains_search">חיפוש רכבות</string>
+    <string name="trains_from">הרכבות הקרובות מ%1$s</string>
+    <string name="trains_instead">המסלולים כאן בלי רכבות. לחיפוש ברכבות</string>
+    <string name="station_choose">בחירת תחנה</string>
+    <string name="station_nearest">התחנה הקרובה אליך</string>
+    <string name="station_from">תחנת מוצא</string>
+    <string name="station_to">תחנת יעד</string>
+    <string name="station_hint">שם תחנת רכבת</string>
+    <string name="station_none">אין תחנת רכבת בשם הזה.</string>
+    <string name="stations_saved">תחנות מועדפות</string>
+    <string name="trains_saved">קווי רכבת מועדפים</string>
+    <string name="stations_near">תחנות רכבת קרובות</string>
     <string name="nav_map">מפה</string>
     <string name="home_title">לאן נוסעים?</string>
     <string name="search_hint">כתובת, מקום, תחנה או קו</string>

@@ -1,5 +1,10 @@
 package app.transitil
 
+import app.transitil.ui.StationPicker
+import app.transitil.ui.TrainsState
+import app.transitil.ui.TrainsScreen
+import app.transitil.data.Stop
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -490,6 +495,41 @@ class ScreensTest {
         compose.onNodeWithText("(זמן אמת)", substring = true).assertExists()
         compose.onNodeWithText("הבאים לפי לוח זמנים", substring = true).assertExists()
         compose.onNodeWithText("כל הקווים שמתאימים", substring = true).assertExists()
+    }
+
+    @Test fun trains() {
+        val stations = db.trainStations()
+        val other = stations[0].copy(id = 9999, name = "תחנת דרום")
+        var left = 0
+        var searched = 0
+        show("trains") {
+            TrainsScreen(TrainsState(stations[0], false, other, stations + other), arrivals().copy(stopId = stations[0].id), listOf(other), here, none,
+                emptyList(), {}, { left++ }, {}, {}, {}, { searched++ }, {}, {}, {})
+        }
+        compose.onNodeWithText("התחנה הקרובה אליך").assertIsDisplayed()
+        compose.onNodeWithText("חיפוש רכבות").performClick()
+        compose.onNodeWithText("יציאה").performClick()
+        assertEquals(1 to 1, left to searched)
+    }
+
+    @Test fun stationPicker() {
+        val stations = db.trainStations().let { it + it[0].copy(id = 9999, name = "עיר אחרת") }
+        var chosen: Stop? = null
+        show("station-pick") { StationPicker(app.transitil.R.string.station_to, stations, here, none, {}) { chosen = it } }
+        compose.onNodeWithText("שם תחנת רכבת").performTextInput("אחר")
+        compose.onNodeWithText(stations[0].name).assertDoesNotExist()
+        compose.onNodeWithText("עיר אחרת").performClick()
+        assertEquals(9999, chosen?.id)
+    }
+
+    @Test fun routeByTrain() {
+        var left = 0
+        show("route-trains") {
+            RouteScreen(RouteRequest(place, place, trains = true), RouteState.Found(listOf(trip()), now), emptyMap(), false, none, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, now, onTrains = { left++ })
+        }
+        compose.onNodeWithText("יציאה").performClick()
+        assertEquals(1, left)
+        compose.onNodeWithText("תחנות ליד היעד").assertDoesNotExist()
     }
 
     @Test fun leaveTimePassed() {
