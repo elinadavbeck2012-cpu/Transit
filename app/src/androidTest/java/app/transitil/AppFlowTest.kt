@@ -168,7 +168,9 @@ class AppFlowTest {
     @Test fun c_addressShowsStopsAround() {
         search("הרצל")
         tap(By.textStartsWith("ראה עוד"))
-        find(By.text("הצג פחות"))
+        // The button to close the list is far below the screen by now.
+        assertTrue("did not open", device.wait(Until.gone(By.textStartsWith("ראה עוד")), wait))
+        assertTrue("no more stops", device.findObjects(By.textContains("· תחנה ")).size > 3)
         shot("43-search-more")
         // Suggestions follow the letters, without pressing search.
         type("דיזנג")
@@ -350,6 +352,8 @@ class AppFlowTest {
         find(By.text("מקום שמור"))
         shot("31-new-place")
         tap(By.text("בחירת כתובת"))
+        // The screen before it has a text field too.
+        find(By.text("כתובת, מקום, תחנה או קו"))
         type("דיזנגוף 50")
         Thread.sleep(4_000)
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))

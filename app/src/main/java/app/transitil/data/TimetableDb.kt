@@ -94,13 +94,15 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             compareBy<Stop> { stop ->
                 val name = SearchText.normalize(stop.name)
                 val words = name.split(' ') + SearchText.tokens(stop.city)
-                when {
+                val fit = when {
                     !tokens.all { t -> words.any { it.startsWith(t) } } -> 3
                     // With a known position the nearest match is more useful than the closest spelling.
                     near != null || name == joined -> 0
                     name.startsWith(joined) -> 1
                     else -> 2
                 }
+                // "הרצל" is more likely the street than the beginning of "הרצליה".
+                if (tokens.all { it in words }) fit else fit + 4
             }.thenBy { near?.metersTo(it.point) ?: 0.0 }.thenBy { it.name },
         )
         return (byCode + ranked).distinctBy { it.id }.take(limit)

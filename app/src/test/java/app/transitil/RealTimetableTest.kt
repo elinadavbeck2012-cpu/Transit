@@ -46,6 +46,8 @@ class RealTimetableTest {
         val near = timed("nearby") { db.nearby(jerusalem, 6) }
         println("REAL " + near.map { it.name })
         println("REAL " + timed("linesAt") { db.linesAt(code.first().id) }.map { it.number + ">" + it.description })
+        val herzl = timed("whole words first") { db.searchStops("הרצל", app.transitil.data.GeoPoint(32.0838, 34.798), 20) }
+        assertTrue(herzl.toString(), herzl.all { "הרצל" in app.transitil.data.SearchText.tokens(it.name) })
         val rail = timed("rail") { db.searchStops("ירושלים יצחק נבון", null, 3) }
         println("REAL $rail " + db.linesAt(rail.first().id).map { it.description })
         val line = timed("line") { db.line(db.linesAt(code.first().id).first().routeId)!! }
