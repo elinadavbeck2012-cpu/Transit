@@ -144,6 +144,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         if (!nav.popBackStack(MAP, false)) nav.openTab(MAP, restore = false)
     }
 
+    /** Starts empty, so that saved places and recent destinations are in view. Going back to a search keeps its text. */
+    fun openSearch() {
+        vm.setQuery("")
+        nav.navigate(SEARCH)
+    }
+
     fun routeTo(place: Place) {
         vm.setRoute(RouteRequest(place))
         nav.navigate(ROUTE) { launchSingleTop = true }
@@ -227,7 +233,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 val arrivals by vm.nearbyArrivals.collectAsStateWithLifecycle()
                 HomeScreen(
                     timetable, nearby, arrivals, updating, denied, padding,
-                    onSearch = { nav.navigate(SEARCH) }, onAbout = { nav.navigate(ABOUT) },
+                    onSearch = ::openSearch, onAbout = { nav.navigate(ABOUT) },
                     onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
                     appUpdate = appUpdate, onInstall = vm::installApp,
@@ -245,7 +251,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 val arrivals by vm.stopArrivals.collectAsStateWithLifecycle()
                 MapScreen(
                     dark, stops, target, details, arrivals, nearPlace, me, padding,
-                    onSearch = { nav.navigate(SEARCH) },
+                    onSearch = ::openSearch,
                     onStop = { vm.mapTarget.value = MapTarget.AtStop(it) },
                     onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=${stop ?: -1}") },
                     onRefresh = vm::refreshArrivals,
@@ -266,7 +272,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 val arrivals by vm.favoriteArrivals.collectAsStateWithLifecycle()
                 FavoritesScreen(
                     favorites, arrivals, padding, onStop = { showOnMap(MapTarget.AtStop(it.id)) },
-                    onLine = { nav.navigate("line/${it.routeId}") }, onSearch = { nav.navigate(SEARCH) },
+                    onLine = { nav.navigate("line/${it.routeId}") }, onSearch = ::openSearch,
                     places = places, onPlace = ::routeTo, onEditPlace = { editPlace(it.draft()) },
                     onNewPlace = { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR) },
                 )
