@@ -80,6 +80,10 @@ fun mergeArrivals(
     return out.filter { it.time >= now.minusSeconds(30) }.sortedBy { it.time }
 }
 
+/** One list for each line and direction, by its next arrival. */
+fun byLine(arrivals: List<Arrival>): List<List<Arrival>> =
+    arrivals.groupBy { it.line.key to it.line.description }.values.sortedBy { it.first().time }
+
 /** Notices predictions that keep moving away, as in a traffic jam. */
 class SlipDetector {
     private val recent = HashMap<String, List<Instant>>()

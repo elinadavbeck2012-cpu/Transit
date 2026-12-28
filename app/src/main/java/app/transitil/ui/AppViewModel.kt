@@ -33,6 +33,8 @@ import app.transitil.data.TimetableDb
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
 import app.transitil.data.arrangeItineraries
+import app.transitil.data.lastItineraries
+import app.transitil.data.nextMorning
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
@@ -91,7 +93,10 @@ data class SearchResults(
 }
 
 /** [from] is null for the current location, and [time] is null for now. */
-data class RouteRequest(val to: Place, val from: Place? = null, val time: Instant? = null, val arriveBy: Boolean = false)
+data class RouteRequest(val to: Place, val from: Place? = null, val time: Instant? = null, val arriveBy: Boolean = false,
+    /** Look for the last way to go. Then [time] is four in the morning, when the day ends. */
+    val last: Boolean = false,
+)
 
 sealed interface RouteState {
     data object NeedsPermission : RouteState
@@ -99,7 +104,7 @@ sealed interface RouteState {
     data object Locating : RouteState
     data object Loading : RouteState
     data object Unavailable : RouteState
-    data class Found(val trips: List<Itinerary>, val askedAt: Instant) : RouteState
+    data class Found(val trips: List<Itinerary>, val askedAt: Instant, /** When the last trip left, if that is why there is none. */ val lastLeft: Instant? = null) : RouteState
 }
 
 fun Stop.asPlace() = Place(name, city, point)
@@ -182,12 +187,12 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 val near = location.value
                 val db = (state as? TimetableState.Ready)?.db
                 val hasLetters = q.any { it.isLetter() }
-                val found = if (q.length >= 2 && hasLetters) services.streets.search(q, near, 10) else StreetMatches(emptyList(), null)
+                val found = if (q.length >= 2 && hasLetters) services.streets.search(q, near, 40) else StreetMatches(emptyList(), null)
                 val asksService = q.length >= 3 && hasLetters
                 val local = SearchResults(
                     query = q,
                     lines = db?.searchLines(q, near, 12).orEmpty(),
-                    stops = db?.searchStops(q, near, if (found.streets.isNotEmpty()) 3 else if (asksService) 5 else 15).orEmpty(),
+                    stops = db?.searchStops(q, near, 100).orEmpty(),
                     places = found.streets.map { it.asPlace(found.house) },
                     house = found.house,
                     placesStatus = if (asksService) PlacesStatus.LOADING else PlacesStatus.DONE,
@@ -319,8 +324,15 @@ class AppViewModel(private val services: Services) : ViewModel() {
             val time = request.time ?: asked
             routeState.value = try {
                 val all = services.routes.plan(from, request.to.point, time, request.arriveBy)
-                val best = arrangeItineraries(all, request.arriveBy, maxOf(asked, if (request.arriveBy) asked else time).minusSeconds(60))
-                RouteState.Found(withOtherLines(best), asked)
+                if (request.last) {
+                    val best = lastItineraries(all, asked.minusSeconds(60))
+                    val left = if (best.isEmpty()) all.filter { it.rides.isNotEmpty() }.maxOfOrNull { it.start } else null
+                    // A trip of the night before says nothing about this day.
+                    RouteState.Found(withOtherLines(best), asked, left?.takeIf { nextMorning(it) == time })
+                } else {
+                    val best = arrangeItineraries(all, request.arriveBy, maxOf(asked, if (request.arriveBy) asked else time).minusSeconds(60))
+                    RouteState.Found(withOtherLines(best), asked)
+                }
             } catch (e: IOException) {
                 RouteState.Unavailable
             }
@@ -336,7 +348,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 if (leg !is Leg.Ride || from == null) leg
                 else if (leg.line.mode == Mode.RAIL || leg.to.id == null) leg.copy(isLast = line != null && db.isLast(from, line, leg.start))
                 else leg.copy(isLast = line != null && db.isLast(from, line, leg.start), also = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(300), leg.start.plusSeconds(1200))
-                    .filter { it.number != leg.line.number }.take(3))
+                    .filter { it.number != leg.line.number }.distinctBy { it.number to it.agency }.take(3),
+                    routes = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(3600), leg.start.plusSeconds(3 * 3600)).mapTo(hashSetOf(leg.line.routeId)) { it.routeId })
             })
         }
     }

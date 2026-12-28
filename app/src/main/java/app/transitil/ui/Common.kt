@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.transitil.R
+import app.transitil.data.byLine
 import app.transitil.data.AppUpdateState
 import app.transitil.data.LineRef
 import app.transitil.data.Mode
@@ -162,7 +163,7 @@ fun StopRow(stop: Stop, onClick: () -> Unit, meters: Int? = null, lines: List<Li
         val numbers = lines.map { it.number to it.mode }.distinct()
         if (arrivals != null && arrivals.arrivals.isNotEmpty()) {
             Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                arrivals.arrivals.take(3).forEach { NextArrival(it, arrivals.now) }
+                byLine(arrivals.arrivals).take(3).forEach { NextArrival(it.first(), arrivals.now, it.drop(1)) }
                 LiveNote(arrivals)
             }
         } else if (numbers.isNotEmpty()) FlowRow(

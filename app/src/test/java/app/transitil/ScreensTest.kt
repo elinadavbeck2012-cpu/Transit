@@ -160,6 +160,16 @@ class ScreensTest {
         compose.onNodeWithText("בודק אם מספר הבית", substring = true).assertExists()
     }
 
+    @Test fun searchShowsMore() {
+        val stop = nearby.first().stop
+        val stops = (1..12).map { stop.copy(id = 9000 + it, name = "אלף/רחוב $it") }
+        show("search-more") { SearchScreen("אלף", results(PlacesStatus.DONE).copy(stops = stops, lines = emptyList()), none, {}, {}, {}, {}, {}, {}) }
+        compose.onNodeWithText("אלף/רחוב 4").assertDoesNotExist()
+        compose.onNodeWithText("ראה עוד (9)").performClick()
+        compose.onNodeWithText("אלף/רחוב 12").assertExists()
+        compose.onNodeWithText("הצג פחות").assertExists()
+    }
+
     @Test fun searchNothing() {
         show("search-empty") { SearchScreen("קקק", SearchResults("קקק", placesStatus = PlacesStatus.DONE), none, {}, {}, {}, {}, {}, {}) }
         compose.onNodeWithText("לא נמצאו תוצאות", substring = true).assertIsDisplayed()
@@ -189,7 +199,10 @@ class ScreensTest {
         var refreshed = 0
         show("stop") { Stop(true, arrivals(), { opened = it }, { refreshed++ }) }
         compose.onNodeWithText("זמן אמת נבדק לפני 10 שנ׳").assertIsDisplayed()
+        compose.onNodeWithText("(סטה מהמסלול)", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("פירוט").performClick()
         compose.onNodeWithText("זמן אמת · מתעכב, איחור של 5 דק׳").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/screens/stop-open.png")
         compose.onNodeWithText("רענון").performClick()
         assertEquals(1, refreshed)
         compose.onNodeWithText("זמן אמת · בזמן").performClick()
@@ -282,7 +295,6 @@ class ScreensTest {
         show("route-form") { Route(RouteState.Loading, request, change = { request = it }) }
         compose.onNodeWithContentDescription("החלפה בין מוצא ליעד").performClick()
         assertEquals("בית", request.to.name)
-        compose.onNodeWithText("יציאה עכשיו").performClick()
         compose.onNodeWithText("הגעה עד שעה").performClick()
         compose.onNodeWithText("רביעי").performClick()
         compose.onNode(isDialog()).captureRoboImage("build/screens/route-time.png")
@@ -299,7 +311,7 @@ class ScreensTest {
         compose.onNodeWithText("האיחור עלול", substring = true).assertExists()
         compose.onNodeWithText("הצגת התחנות").performScrollTo().performClick()
         compose.onNodeWithText("בי\"ס אמצע", substring = true).assertExists()
-        compose.onAllNodesWithText("מסלול הקו ולוח זמנים")[0].performScrollTo().performClick()
+        compose.onAllNodesWithText("מיקום הקו, תחנות ולוח זמנים")[0].performScrollTo().performClick()
         assertEquals(100, line)
     }
 
@@ -448,6 +460,36 @@ class ScreensTest {
         val last = Itinerary(trip().legs.map { if (it is Leg.Ride) it.copy(isLast = true) else it })
         show("route-last") { RouteScreen(RouteRequest(place), RouteState.Found(listOf(last), now), emptyMap(), false, none, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, now) }
         compose.onNodeWithText("נסיעה אחרונה להיום", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun lastOfTheDay() {
+        var request by mutableStateOf(RouteRequest(place))
+        var left by mutableStateOf<java.time.Instant?>(null)
+        show("route-last-mode") { Route(RouteState.Found(if (left == null) listOf(trip(300), trip(200)) else emptyList(), now, left), request, change = { request = it }) }
+        compose.onNodeWithText("קו אחרון").performClick()
+        assertEquals(RouteRequest(place, time = at("2027-01-06T04:00"), arriveBy = true, last = true), request)
+        compose.onRoot().captureRoboImage("build/screens/route-last-mode.png")
+        compose.onNodeWithText("האחרון ליום הזה", substring = true).assertExists()
+        compose.onNodeWithText("רביעי").performClick()
+        assertEquals("the night that ends Wednesday", at("2027-01-07T04:00"), request.time)
+        left = at("2027-01-05T07:00")
+        compose.onNodeWithText("כבר יצאה", substring = true).assertExists()
+        compose.onNodeWithText("יציאה עכשיו").performClick()
+        assertEquals(RouteRequest(place), request)
+    }
+
+    /** Two lines that fit, one of them with later times. */
+    @Test fun tripWithSeveralLines() {
+        val first = trip().rides.first()
+        val other = first.line.copy(routeId = 777, number = "13", description = "כיוון אחר")
+        val whole = Itinerary(trip().legs.map { if (it == first) first.copy(routes = setOf(first.line.routeId, 777)) else it })
+        fun arrival(line: app.transitil.data.LineRef, minutes: Long, live: Boolean) =
+            Arrival(line, now.plusSeconds(minutes * 60), if (live) ArrivalStatus.ON_TIME else ArrivalStatus.SCHEDULED, now.plusSeconds(minutes * 60 - 1200), if (live) 0 else null)
+        val list = listOf(arrival(first.line, 3, true), arrival(other, 19, true), arrival(first.line, 23, true), arrival(first.line, 42, false), arrival(other, 38, false))
+        show("trip-lines") { TripScreen(whole, "אלף 10", mapOf(100 to StopArrivals(100, list, LiveState.OK, now, now)), true, null, none, {}, { _, _ -> }, {}, {}, now) }
+        compose.onNodeWithText("(זמן אמת)", substring = true).assertExists()
+        compose.onNodeWithText("הבאים לפי לוח זמנים", substring = true).assertExists()
+        compose.onNodeWithText("כל הקווים שמתאימים", substring = true).assertExists()
     }
 
     @Test fun leaveTimePassed() {

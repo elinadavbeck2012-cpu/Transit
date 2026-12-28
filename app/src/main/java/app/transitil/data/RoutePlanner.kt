@@ -36,6 +36,8 @@ sealed interface Leg {
         val stops: List<RideStop>,
         /** Other lines that make the same ride at about the same time. */
         val also: List<LineRef> = emptyList(),
+        /** Every route that makes this ride within the hours around it, this one included. Its arrivals are worth showing. */
+        val routes: Set<Int> = emptySet(),
         /** Nothing later to take instead, according to the timetable. */
         val isLast: Boolean = false,
     ) : Leg {
@@ -165,6 +167,18 @@ fun arrangeItineraries(all: List<Itinerary>, arriveBy: Boolean, notBefore: Insta
     }
     val order = if (arriveBy) compareByDescending<Itinerary> { it.start }.thenBy { it.end } else compareBy<Itinerary> { it.end }.thenByDescending { it.start }
     return useful.sortedWith(order.thenBy { it.transfers }).take(6)
+}
+
+/** The last ways to go before the end of the day, latest first. Walking has no last departure. */
+fun lastItineraries(all: List<Itinerary>, notBefore: Instant): List<Itinerary> =
+    arrangeItineraries(all.filter { it.rides.isNotEmpty() }, true, notBefore).take(4)
+
+/** Arrivals at the start of [ride] that the user can catch, by line. Before a transfer only those after getting there count. */
+fun Itinerary.arrivalsFor(ride: Leg.Ride, arrivals: List<Arrival>, now: Instant): List<List<Arrival>> {
+    val there = legs.getOrNull(legs.indexOf(ride) - 1)?.end ?: ride.start
+    val from = if (ride == rides.first() && start <= now.plusSeconds(15 * 60)) now else maxOf(now, there)
+    val own = ride.arrivalIn(arrivals)
+    return byLine(arrivals.filter { it === own || it.line.routeId in ride.routes && it.time >= from }).take(4)
 }
 
 /** The arrival of this very trip among those at the stop where the ride begins. */

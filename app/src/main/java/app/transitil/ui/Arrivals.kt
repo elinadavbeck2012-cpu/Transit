@@ -8,20 +8,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.transitil.R
@@ -31,6 +39,7 @@ import app.transitil.data.IsraelZone
 import app.transitil.data.LIVE_MAX_AGE
 import app.transitil.data.LiveState
 import app.transitil.data.StopArrivals
+import app.transitil.data.byLine
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
@@ -85,11 +94,13 @@ private fun waitText(time: Instant, now: Instant): String {
 fun TimePill(arrival: Arrival, now: Instant, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.let { it.red + it.green + it.blue < 1.5f }
     val (back, front) = arrival.status.colors(dark)
-    Text(
-        waitText(arrival.time, now),
+    Row(
         modifier.widthIn(min = 64.dp).background(back, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
-        color = front, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 1,
-    )
+        Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (arrival.isLive) Icon(painterResource(R.drawable.ic_live), null, Modifier.size(12.dp), tint = front)
+        Text(waitText(arrival.time, now), color = front, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    }
 }
 
 @Composable
@@ -128,9 +139,49 @@ fun ArrivalRow(arrival: Arrival, now: Instant, stopId: Int, onClick: () -> Unit)
 @Composable
 fun LastText() = Text(stringResource(R.string.last_today), style = MaterialTheme.typography.titleSmall)
 
+/** The times after the first one, each with where it comes from. */
+@Composable
+private fun laterText(later: List<Arrival>, now: Instant): String {
+    val today = now.atZone(IsraelZone).toLocalDate()
+    val times = later.take(3).map { it to whenText(it.time, today) }
+    return when {
+        times.none { it.first.isLive } -> stringResource(R.string.next_planned, times.joinToString(", ") { it.second })
+        times.all { it.first.isLive && it.first.status != ArrivalStatus.OFF_ROUTE } -> stringResource(R.string.next_live, times.joinToString(", ") { it.second })
+        else -> {
+            val marked = times.map { (a, text) -> stringResource(when {
+                    a.status == ArrivalStatus.OFF_ROUTE -> R.string.mark_off_route
+                    a.isLive -> R.string.mark_live
+                    else -> R.string.mark_planned
+                }, text) }
+            stringResource(R.string.next_mixed, marked.joinToString(", "))
+        }
+    }
+}
+
+/** A line with its next arrival, and the ones after it below. They open as rows of their own, with their bells. */
+@Composable
+fun LineArrivals(arrivals: List<Arrival>, now: Instant, stopId: Int, onArrival: (Arrival) -> Unit) {
+    val first = arrivals.first()
+    val later = arrivals.drop(1).take(MAX_LATER)
+    var open by rememberSaveable(first.line.key, first.line.description, stopId) { mutableStateOf(false) }
+    Column {
+        ArrivalRow(first, now, stopId) { onArrival(first) }
+        if (later.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                Text(laterText(later, now), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(if (open) R.string.hide else R.string.details), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            if (open) later.forEach { ArrivalRow(it, now, stopId) { onArrival(it) } }
+        }
+    }
+}
+
 /** The short form shown under a nearby stop. */
 @Composable
-fun NextArrival(arrival: Arrival, now: Instant) = Row(
+fun NextArrival(arrival: Arrival, now: Instant, later: List<Arrival> = emptyList()) = Row(
     Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
@@ -138,6 +189,7 @@ fun NextArrival(arrival: Arrival, now: Instant) = Row(
     Column(Modifier.weight(1f)) {
         Text(arrival.line.description, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(statusText(arrival), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (later.isNotEmpty()) Text(laterText(later.take(2), now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     TimePill(arrival, now)
 }
@@ -172,7 +224,10 @@ fun ArrivalList(state: StopArrivals?, onRefresh: () -> Unit, onArrival: (Arrival
     if (state == null) return
     LiveNote(state, Modifier.padding(start = 16.dp, end = 8.dp), onRefresh)
     if (state.arrivals.isEmpty()) Text(stringResource(R.string.no_arrivals), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
-    state.arrivals.take(MAX_ARRIVALS).forEach { ArrivalRow(it, state.now, state.stopId) { onArrival(it) } }
+    byLine(state.arrivals).forEachIndexed { i, line ->
+        if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        key(line.first().line.key, line.first().line.description) { LineArrivals(line, state.now, state.stopId, onArrival) }
+    }
 }
 
-private const val MAX_ARRIVALS = 30
+private const val MAX_LATER = 6

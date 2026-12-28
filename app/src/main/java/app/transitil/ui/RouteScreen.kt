@@ -51,6 +51,7 @@ import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalIn
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
+import app.transitil.data.nextMorning
 import app.transitil.data.restDay
 import java.time.Duration
 import java.time.Instant
@@ -79,6 +80,7 @@ fun whenText(time: Instant, today: LocalDate): String {
 fun durationText(minutes: Int): String =
     if (minutes < 60) stringResource(R.string.line_minutes, minutes) else stringResource(R.string.hours_minutes, minutes / 60, minutes % 60)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RouteScreen(
     request: RouteRequest, state: RouteState, arrivals: Map<Int, StopArrivals>, permissionBlocked: Boolean, padding: PaddingValues,
@@ -88,7 +90,8 @@ fun RouteScreen(
     /** Null when the destination is already saved. */
     onSavePlace: (() -> Unit)? = null,
 ) {
-    var choosingTime by rememberSaveable { mutableStateOf(false) }
+    /** 1 to leave at a time, 2 to arrive by one, 0 when closed. */
+    var choosingTime by rememberSaveable { mutableIntStateOf(0) }
     val today = now.atZone(IsraelZone).toLocalDate()
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -116,19 +119,34 @@ fun RouteScreen(
             }
         }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val time = request.time
-                FilterChip(true, { choosingTime = true }, {
-                    Text(when {
-                        time == null -> stringResource(R.string.leave_now)
-                        request.arriveBy -> stringResource(R.string.arrive_by, whenText(time, today))
-                        else -> stringResource(R.string.leave_at, whenText(time, today))
-                    })
+            val time = request.time
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(time == null, { onChange(request.copy(time = null, arriveBy = false, last = false)) }, { Text(stringResource(R.string.leave_now)) })
+                val leaving = time != null && !request.arriveBy
+                FilterChip(leaving, { choosingTime = 1 }, {
+                    Text(if (leaving) stringResource(R.string.leave_at, whenText(time!!, today)) else stringResource(R.string.time_leave))
                 })
+                val arriving = time != null && request.arriveBy && !request.last
+                FilterChip(arriving, { choosingTime = 2 }, {
+                    Text(if (arriving) stringResource(R.string.arrive_by, whenText(time!!, today)) else stringResource(R.string.time_arrive))
+                })
+                FilterChip(request.last, { onChange(request.copy(time = nextMorning(now), arriveBy = true, last = true)) }, { Text(stringResource(R.string.time_last)) })
                 TextButton(onRetry) { Text(stringResource(R.string.refresh)) }
             }
+            if (request.last) {
+                val first = nextMorning(now).atZone(IsraelZone)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (0L..6L).forEach { i ->
+                        val end = first.plusDays(i).toInstant()
+                        FilterChip(end == time, { onChange(request.copy(time = end)) }, {
+                            Text(if (i == 0L) stringResource(R.string.today) else dayName(first.toLocalDate().plusDays(i - 1)))
+                        })
+                    }
+                }
+                Text(stringResource(R.string.last_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        restDay(request.time ?: now)?.let { item { RestDayCard(it) } }
+        restDay(if (request.last) request.time!!.minusSeconds(12 * 3600) else request.time ?: now)?.let { item { RestDayCard(it) } }
         when (state) {
             RouteState.NeedsPermission -> item {
                 MessageCard(
@@ -147,7 +165,9 @@ fun RouteScreen(
             RouteState.Unavailable -> item { MessageCard(stringResource(R.string.route_unavailable), stringResource(R.string.retry), onAction = onRetry) }
             is RouteState.Found -> {
                 val trips = state.trips
-                if (trips.isEmpty()) item { MessageCard(stringResource(R.string.route_none)) }
+                if (trips.isEmpty()) item {
+                    MessageCard(state.lastLeft?.let { stringResource(R.string.last_left, whenText(it, today)) } ?: stringResource(R.string.route_none))
+                }
                 val wanted = request.time ?: state.askedAt
                 if (!request.arriveBy && trips.isNotEmpty() && Duration.between(wanted, trips.minOf { it.start }) > Duration.ofHours(1)) item {
                     MessageCard(stringResource(R.string.route_gap, whenText(trips.minOf { it.start }, today)))
@@ -157,8 +177,9 @@ fun RouteScreen(
                 trips.forEachIndexed { i, trip ->
                     item(key = "$i-${trip.start}") {
                         val tags = buildList {
+                            if (request.last && i == 0) add(stringResource(R.string.tag_last))
                             if (trips.size > 1) {
-                                if (i == 0) add(stringResource(if (request.arriveBy) R.string.tag_last_leave else R.string.tag_first))
+                                if (i == 0 && !request.last) add(stringResource(if (request.arriveBy) R.string.tag_last_leave else R.string.tag_first))
                                 if (trips.any { it.transfers != fewest } && i == trips.indexOfFirst { it.transfers == fewest }) add(stringResource(R.string.tag_transfers))
                                 if (trips.any { it.walkMinutes != shortestWalk } && i == trips.indexOfFirst { it.walkMinutes == shortestWalk }) add(stringResource(R.string.tag_walk))
                             }
@@ -177,7 +198,7 @@ fun RouteScreen(
             TextButton(onStopsNear) { Text(stringResource(R.string.stops_near_destination)) }
         }
     }
-    if (choosingTime) TimeDialog(request, now, { choosingTime = false }) { choosingTime = false; onChange(it) }
+    if (choosingTime != 0) TimeDialog(request, choosingTime == 2, now, { choosingTime = 0 }) { choosingTime = 0; onChange(it) }
 }
 
 @Composable
@@ -243,10 +264,10 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(request: RouteRequest, now: Instant, onDismiss: () -> Unit, onDone: (RouteRequest) -> Unit) {
+private fun TimeDialog(request: RouteRequest, arriving: Boolean, now: Instant, onDismiss: () -> Unit, onDone: (RouteRequest) -> Unit) {
     val today = now.atZone(IsraelZone).toLocalDate()
-    val shown = (request.time ?: now).atZone(IsraelZone)
-    var arrive by remember { mutableStateOf(request.arriveBy) }
+    val shown = (request.time?.takeIf { !request.last } ?: now).atZone(IsraelZone)
+    var arrive by remember { mutableStateOf(arriving) }
     var day by remember { mutableIntStateOf(ChronoUnit.DAYS.between(today, shown.toLocalDate()).toInt().coerceIn(0, 6)) }
     val clock = rememberTimePickerState(shown.hour, shown.minute, is24Hour = true)
     AlertDialog(
@@ -256,11 +277,11 @@ private fun TimeDialog(request: RouteRequest, now: Instant, onDismiss: () -> Uni
         confirmButton = {
             TextButton({
                 val time = today.plusDays(day.toLong()).atTime(LocalTime.of(clock.hour, clock.minute)).atZone(IsraelZone).toInstant()
-                onDone(request.copy(time = time, arriveBy = arrive))
+                onDone(request.copy(time = time, arriveBy = arrive, last = false))
             }) { Text(stringResource(R.string.ok)) }
         },
         dismissButton = {
-            TextButton({ onDone(request.copy(time = null, arriveBy = false)) }) { Text(stringResource(R.string.leave_now)) }
+            TextButton({ onDone(request.copy(time = null, arriveBy = false, last = false)) }) { Text(stringResource(R.string.leave_now)) }
             TextButton(onDismiss) { Text(stringResource(R.string.cancel)) }
         },
         text = {

@@ -23,6 +23,8 @@
     <string name="download">הורדה</string>
     <string name="search_lines">קווים</string>
     <string name="search_stops">תחנות</string>
+    <string name="show_more">ראה עוד (%1$d)</string>
+    <string name="show_less">הצג פחות</string>
     <string name="search_places">כתובות ומקומות</string>
     <string name="search_places_loading">מחפש עוד מקומות…</string>
     <string name="search_house_loading">בודק אם מספר הבית מופיע במפה…</string>
@@ -141,6 +143,7 @@
     <string name="leave_now">יציאה עכשיו</string>
     <string name="leave_at">יציאה: %1$s</string>
     <string name="arrive_by">הגעה עד: %1$s</string>
+    <string name="time_last">קו אחרון</string>
     <string name="time_title">מתי?</string>
     <string name="time_leave">יציאה בשעה</string>
     <string name="time_arrive">הגעה עד שעה</string>
@@ -158,6 +161,18 @@
     <string name="stops_near_destination">תחנות ליד היעד</string>
     <string name="tag_first">מגיע ראשון</string>
     <string name="tag_last_leave">יוצא הכי מאוחר</string>
+    <string name="tag_last">האחרון ליום הזה</string>
+    <string name="last_note">היציאה המאוחרת ביותר עד 4:00 בבוקר, לפי לוח זמנים. כדאי לא לסמוך על הדקה האחרונה.</string>
+    <string name="last_left">הנסיעה האחרונה ליום הזה כבר יצאה, בשעה %1$s.</string>
+    <string name="next_planned">הבאים לפי לוח זמנים: %1$s</string>
+    <string name="next_live">הבאים בזמן אמת: %1$s</string>
+    <string name="next_mixed">הבאים: %1$s</string>
+    <string name="mark_live">%1$s (זמן אמת)</string>
+    <string name="mark_off_route">%1$s (סטה מהמסלול)</string>
+    <string name="mark_planned">%1$s (לפי לוח)</string>
+    <string name="details">פירוט</string>
+    <string name="hide">הסתרה</string>
+    <string name="fitting_lines">כל הקווים שמתאימים לנסיעה הזאת</string>
     <string name="tag_transfers">הכי מעט החלפות</string>
     <string name="tag_walk">הכי מעט הליכה</string>
     <string name="direct">בלי החלפות</string>
@@ -180,7 +195,7 @@
     <string name="show_stops">הצגת התחנות</string>
     <string name="hide_stops">הסתרת התחנות</string>
     <string name="also_lines">מתאימים גם: %1$s</string>
-    <string name="open_line">מסלול הקו ולוח זמנים</string>
+    <string name="open_line">מיקום הקו, תחנות ולוח זמנים</string>
     <string name="may_miss">האיחור עלול לגרום לפספס את ההחלפה הבאה.</string>
     <string name="arrive_at">הגעה ב-%1$s, לפי לוח זמנים</string>
     <string name="map_point">נקודה על המפה</string>

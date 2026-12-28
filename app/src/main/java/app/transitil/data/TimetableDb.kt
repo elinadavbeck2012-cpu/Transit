@@ -15,7 +15,7 @@ val IsraelZone: ZoneId = ZoneId.of("Asia/Jerusalem")
 fun serviceDayStart(date: LocalDate): Instant = date.atTime(12, 0).atZone(IsraelZone).toInstant().minusSeconds(12 * 3600)
 
 /** Night lines run until about four in the morning, and belong to the evening before. */
-private fun nextMorning(time: Instant): Instant {
+internal fun nextMorning(time: Instant): Instant {
     val local = time.atZone(IsraelZone)
     val four = local.toLocalDate().atTime(4, 0).atZone(IsraelZone)
     return (if (local < four) four else local.toLocalDate().plusDays(1).atTime(4, 0).atZone(IsraelZone)).toInstant()
@@ -241,7 +241,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
     fun timesOn(date: LocalDate, stopId: Int, routes: Set<Int>): List<Instant> =
         departuresOn(date, callsAt(stopId, routes), 0, 48 * 3600).filter { it.canBoard }.map { it.time }.distinct().sorted()
 
-    /** Other lines that go from one stop to another without a change and leave within [from]..[until]. */
+    /** Lines, once for each route, that go from one stop to another without a change and leave within [from]..[until]. */
     fun linesBetween(boardAt: Int, alightAt: Int, from: Instant, until: Instant): List<LineRef> {
         val direct = db.list(
             "select p.route, p.stops from stop_pattern a join stop_pattern b on b.pattern = a.pattern join pattern p on p.id = a.pattern where a.stop = ? and b.stop = ?",
@@ -252,7 +252,7 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
             c.getInt(0).takeIf { board >= 0 && stops.drop(board + 1).any { it.stopId == alightAt && it.canAlight } }
         }.filterNotNull().toSet()
         if (direct.isEmpty()) return emptyList()
-        return departures(boardAt, from, until).filter { it.canBoard && it.line.routeId in direct }.map { it.line }.distinctBy { it.number to it.agency }
+        return departures(boardAt, from, until).filter { it.canBoard && it.line.routeId in direct }.map { it.line }.distinctBy { it.routeId }
     }
 
     fun path(shapeId: Int): List<GeoPoint> = db.list("select points from shape where id = ?", shapeId) { decodeShape(it.getBlob(0)) }.firstOrNull().orEmpty()

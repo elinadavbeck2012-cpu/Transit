@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,13 +118,13 @@ fun SearchScreen(
             }
             fun stops() {
                 if (results.stops.isNotEmpty()) item {
-                    Section(stringResource(R.string.search_stops)) { results.stops.forEach { StopRow(it, { onStop(it) }) } }
+                    Section(stringResource(R.string.search_stops)) { Expandable(results.stops, if (results.places.isEmpty()) 8 else 3, query) { StopRow(it, { onStop(it) }) } }
                 }
             }
             // A house number means an address.
             if (results.house == null) stops()
             if (results.places.isNotEmpty()) item {
-                Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
+                Section(stringResource(R.string.search_places)) { Expandable(results.places, 8, query) { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
             }
             if (results.house != null) stops()
             when (results.placesStatus) {
@@ -137,6 +138,18 @@ fun SearchScreen(
             }
             if (results.isEmpty) item { Hint(stringResource(R.string.search_empty)) }
         }
+    }
+}
+
+/** The first few, and a button that opens the rest below them. Typing on closes the list again. */
+@Composable
+private fun <T> Expandable(list: List<T>, few: Int, query: String, row: @Composable (T) -> Unit) {
+    var open by rememberSaveable(query) { mutableStateOf(false) }
+    // One hidden row is not worth a button.
+    val all = open || list.size <= few + 1
+    (if (all) list else list.take(few)).forEach { row(it) }
+    if (list.size > few + 1) TextButton({ open = !open }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(if (open) stringResource(R.string.show_less) else stringResource(R.string.show_more, list.size - few))
     }
 }
 

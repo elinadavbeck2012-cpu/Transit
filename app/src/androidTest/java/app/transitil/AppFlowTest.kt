@@ -33,6 +33,9 @@ class AppFlowTest {
     private val wait = 60_000L
 
     @Before fun launch() {
+        // Other apps of the emulator crash now and then, and the window about it covers this one.
+        device.executeShellCommand("settings put global hide_error_dialogs 1")
+        device.findObject(By.text("Close app"))?.click()
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
@@ -119,6 +122,8 @@ class AppFlowTest {
 
     private fun search(text: String) {
         tap(By.text("כתובת, מקום, תחנה או קו"))
+        // The home screen still moves while stops arrive, and the tap may have missed.
+        if (device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10_000) == null) tap(By.text("כתובת, מקום, תחנה או קו"))
         type(text)
         // The list moves while the keyboard opens and results arrive, and a tap would miss.
         Thread.sleep(3_000)
@@ -161,8 +166,12 @@ class AppFlowTest {
     }
 
     @Test fun c_addressShowsStopsAround() {
+        search("הרצל")
+        tap(By.textStartsWith("ראה עוד"))
+        find(By.text("הצג פחות"))
+        shot("43-search-more")
         // Suggestions follow the letters, without pressing search.
-        search("דיזנג")
+        type("דיזנג")
         find(By.text("דיזנגוף"))
         shot("40-search-letters")
         type("דיזנגוף 50")
@@ -179,11 +188,10 @@ class AppFlowTest {
         shot("24-trip", 10_000)
         tap(By.desc("חזרה"))
 
-        tap(By.text("יציאה עכשיו"))
         // The window moves while it opens, and a tap would miss.
-        find(By.text("הגעה עד שעה"))
-        shot("28-time-window", 3_000)
         tap(By.text("הגעה עד שעה"))
+        find(By.text("מתי?"))
+        shot("28-time-window", 3_000)
         // Tomorrow, because nobody can still leave for an arrival right now.
         val tomorrow = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Jerusalem")).plusDays(1).dayOfWeek.value
         tap(By.text(listOf("שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון")[tomorrow - 1]))
@@ -192,6 +200,9 @@ class AppFlowTest {
         find(By.textStartsWith("הגעה עד:"))
         find(By.textContains("יוצא הכי מאוחר"))
         shot("25-route-arrive-by")
+        tap(By.text("קו אחרון"))
+        find(By.textContains("האחרון ליום הזה"))
+        shot("42-last-of-the-day")
 
         // From a stop instead of the current location, and back again.
         tap(By.text("המיקום שלי"))
@@ -232,7 +243,7 @@ class AppFlowTest {
         device.pressBack()
         search("הרצל רחובות")
         device.pressEnter() // Closes the keyboard, which covers the message.
-        find(By.textStartsWith("חיפוש כתובות לא זמין"))
+        find(By.textStartsWith("חיפוש מקומות ומספרי בית לא זמין"))
         shot("12-offline-search")
     }
 
@@ -389,6 +400,8 @@ class AppFlowTest {
         find(By.text("כך נראית התראה"))
         shot("37-alert-example")
         device.pressBack()
+        // The notice may still hang over the top of the screen, where the next tap goes.
+        Thread.sleep(10_000)
         tap(By.desc("חזרה"))
 
         search("5200")

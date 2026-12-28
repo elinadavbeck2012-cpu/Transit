@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,6 +36,7 @@ import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.LineRef
 import app.transitil.data.StopArrivals
+import app.transitil.data.arrivalsFor
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
 import app.transitil.data.missesTransferAfter
@@ -102,39 +104,45 @@ private fun Walk(leg: Leg.Walk, to: String) = Column(Modifier.padding(horizontal
 private fun Ride(trip: Itinerary, ride: Leg.Ride, arrivals: Map<Int, StopArrivals>, onLine: (LineRef, Int?) -> Unit, onRefresh: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val live = ride.liveIn(arrivals)
+    val at = arrivals[ride.from.id]
+    val lines = at?.let { trip.arrivalsFor(ride, it.arrivals, it.now) }.orEmpty()
+    val side = Modifier.padding(horizontal = 16.dp)
     Section(null) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(side, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LineBadge(ride.line.number, ride.line.mode)
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.towards, ride.line.description), style = MaterialTheme.typography.titleMedium)
                     Text(ride.line.agency, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (ride.also.isNotEmpty()) Text(stringResource(R.string.also_lines, ride.also.joinToString(", ") { isolate(it.number) }), style = MaterialTheme.typography.bodyMedium)
-            if (live != null) NextArrival(live.first, live.second)
-            arrivals[ride.from.id]?.let { LiveNote(it, onRefresh = onRefresh) }
-            if (trip.missesTransferAfter(ride, live?.first)) Text(stringResource(R.string.may_miss), style = MaterialTheme.typography.titleSmall)
-            if (ride.isLast) LastText()
-            TimeRow(stringResource(R.string.get_on, ride.from.name), ride.from.code, ride.start)
+            if (lines.isEmpty() && ride.also.isNotEmpty()) Text(stringResource(R.string.also_lines, ride.also.joinToString(", ") { isolate(it.number) }), side, style = MaterialTheme.typography.bodyMedium)
+            TimeRow(stringResource(R.string.get_on, ride.from.name), ride.from.code, ride.start, side)
+            if (lines.isNotEmpty()) {
+                if (lines.size > 1) Text(stringResource(R.string.fitting_lines), side, style = MaterialTheme.typography.titleSmall)
+                lines.forEach { line -> key(line.first().line.key, line.first().line.description) { LineArrivals(line, at!!.now, at.stopId) { onLine(it.line, ride.from.id) } } }
+            }
+            at?.let { LiveNote(it, side, onRefresh) }
+            if (trip.missesTransferAfter(ride, live?.first)) Text(stringResource(R.string.may_miss), side, style = MaterialTheme.typography.titleSmall)
+            if (ride.isLast) Row(side) { LastText() }
             val minutes = Duration.between(ride.start, ride.end).toMinutes().toInt()
             val count = ride.stops.size - 1
             Text(
                 if (count == 1) stringResource(R.string.ride_one_stop, minutes) else stringResource(R.string.ride_length, count, minutes),
-                style = MaterialTheme.typography.titleSmall,
+                side, style = MaterialTheme.typography.titleSmall,
             )
-            if (count > 1) TextButton({ open = !open }) { Text(stringResource(if (open) R.string.hide_stops else R.string.show_stops)) }
-            if (open) ride.stops.drop(1).dropLast(1).forEach { TimeRow(it.name, it.code, it.time) }
-            TimeRow(stringResource(R.string.get_off, ride.to.name), ride.to.code, ride.end)
-            Text(stringResource(R.string.by_timetable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ onLine(ride.line, ride.from.id) }) { Text(stringResource(R.string.open_line)) }
+            if (count > 1) TextButton({ open = !open }, side) { Text(stringResource(if (open) R.string.hide_stops else R.string.show_stops)) }
+            if (open) ride.stops.drop(1).dropLast(1).forEach { TimeRow(it.name, it.code, it.time, side) }
+            TimeRow(stringResource(R.string.get_off, ride.to.name), ride.to.code, ride.end, side)
+            Text(stringResource(R.string.by_timetable), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ onLine(ride.line, ride.from.id) }, side) { Text(stringResource(R.string.open_line)) }
         }
     }
 }
 
 @Composable
-private fun TimeRow(name: String, code: String, time: Instant) = Row(
-    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp),
+private fun TimeRow(name: String, code: String, time: Instant, modifier: Modifier) = Row(
+    modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
     Column(Modifier.weight(1f)) {
         Text(name, style = MaterialTheme.typography.bodyLarge)
