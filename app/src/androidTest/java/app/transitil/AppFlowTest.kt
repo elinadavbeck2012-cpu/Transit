@@ -175,7 +175,9 @@ class AppFlowTest {
         find(By.text("כתובות ומקומות"))
         find(By.textContains("· תחנה "))
         shot("43-search-letters")
-        device.pressBack() // Closes the keyboard.
+        device.pressBack() // Closes the keyboard. Until it is gone it takes the taps at its upper edge.
+        Thread.sleep(3_000)
+        readScreenAfresh()
         find(By.textStartsWith("ראה עוד"))
         device.findObjects(By.textStartsWith("ראה עוד")).maxBy { it.visibleBounds.top }.click()
         Thread.sleep(2_000)
