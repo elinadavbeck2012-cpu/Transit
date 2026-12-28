@@ -2,53 +2,33 @@ name: Android
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: write
-    env:
-      TRANSIT_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       - name: Timetable
-        run: etl/fetch_and_build.sh app/src/main/assets
+        run: etl/fetch_and_build.sh app/src/main/assets --or-published
       - name: Unit tests and lint
         run: ./gradlew --no-daemon testDebugUnitTest lintRelease
-      - name: Signing key
-        env:
-          KEYSTORE: ${{ secrets.TRANSIT_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE" ]; then echo "::notice::No signing key yet, so no signed APK is built."; exit 0; fi
-          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/transit.jks"
-          echo "TRANSIT_KEYSTORE_FILE=$RUNNER_TEMP/transit.jks" >> "$GITHUB_ENV"
       - name: Release APK
-        env:
-          TRANSIT_KEYSTORE_PASSWORD: ${{ secrets.TRANSIT_KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
-      - name: Publish
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test -n "${TRANSIT_KEYSTORE_FILE:-}" || { echo "::error::A release needs the signing key."; exit 1; }
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
-          cp app/build/outputs/apk/release/app-release.apk "Transit-$GITHUB_REF_NAME.apk"
-          # The app reads this file to learn that there is a new version.
-          .github/app-manifest.sh "Transit-$GITHUB_REF_NAME.apk" "$TRANSIT_VERSION_CODE" "${GITHUB_REF_NAME#v}" > app.json
-          gh release create "$GITHUB_REF_NAME" "Transit-$GITHUB_REF_NAME.apk" app.json --latest --title "Transit $GITHUB_REF_NAME" --generate-notes
-      - name: Remove key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/transit.jks"
+      # For the publish job, so that it does not depend on the ministry's server once more.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: timetable
+          retention-days: 3
+          path: |
+            app/src/main/assets/manifest.json
+            app/src/main/assets/transit.db.z
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -63,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-      - run: etl/fetch_and_build.sh app/src/main/assets
+      - run: etl/fetch_and_build.sh app/src/main/assets --or-published
       - run: ./gradlew assembleDebug assembleDebugAndroidTest
       - name: Release builds signed with a throwaway key, to test installing and updating
         run: |
@@ -121,3 +101,52 @@ jobs:
           tar czf "$NAME.tgz" screenshots
           gh release view "$NAME" >/dev/null 2>&1 || gh release create "$NAME" --draft --title "$NAME" --notes "Screenshots from the latest emulator tests."
           gh release upload "$NAME" "$NAME.tgz" --clobber
+
+  # Every new versionName is published by itself once all tests have passed, and then the app offers it.
+  publish:
+    needs: [build, ui]
+    if: github.ref_name == 'main' || github.ref_name == 'claude/funny-euler-5fzeh7'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TRANSIT_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Is this version new?
+        id: version
+        run: |
+          name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          test -n "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if gh release view "app-$name" >/dev/null 2>&1; then echo "::notice::$name is already published."
+          else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v6
+        if: steps.version.outputs.new
+        with:
+          name: timetable
+          path: app/src/main/assets
+      - name: Build, sign and publish
+        if: steps.version.outputs.new
+        env:
+          KEYSTORE: ${{ secrets.TRANSIT_KEYSTORE_BASE64 }}
+          TRANSIT_KEYSTORE_PASSWORD: ${{ secrets.TRANSIT_KEYSTORE_PASSWORD }}
+          NAME: ${{ steps.version.outputs.name }}
+          # The key of every version so far. A phone refuses an update signed with another one.
+          SIGNER: e1afdd783d191ead8a637bcfbceb27310a562ae15d45529488bead629b746624
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$TRANSIT_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the two signing secrets (docs/signing.md), then run this job again."; exit 1
+          fi
+          export TRANSIT_KEYSTORE_FILE="$RUNNER_TEMP/transit.jks" JAVA_HOME="$JAVA_HOME_21_X64"
+          trap 'rm -f "$TRANSIT_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -di > "$TRANSIT_KEYSTORE_FILE"
+          ./gradlew --no-daemon assembleRelease
+          apk="Transit-$NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | grep "$SIGNER"
+          # The app reads this file to learn that there is a new version.
+          .github/app-manifest.sh "$apk" "$TRANSIT_VERSION_CODE" "$NAME" > app.json
+          gh release create "app-$NAME" "$apk" app.json --latest --target "$GITHUB_SHA" --title "Transit $NAME" --notes-file docs/whats-new.md
