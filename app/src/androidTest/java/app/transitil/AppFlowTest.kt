@@ -189,9 +189,14 @@ class AppFlowTest {
         readScreenAfresh()
         find(By.textStartsWith("ראה עוד"))
         device.findObjects(By.textStartsWith("ראה עוד")).maxBy { it.visibleBounds.top }.click()
-        Thread.sleep(2_000)
-        assertTrue("no more stops", device.findObjects(By.textContains("· תחנה ")).size > 3)
-        shot("48-search-more")
+        shot("48-search-more", 2_000)
+        // The tool may still hold the list as it was before it opened.
+        val opened = (1..5).any {
+            readScreenAfresh()
+            Thread.sleep(1_000)
+            device.findObjects(By.textContains("· תחנה ")).size > 3
+        }
+        assertTrue("no more stops", opened)
         // Suggestions follow the letters, without pressing search.
         type("דיזנג")
         find(By.text("דיזנגוף"))
