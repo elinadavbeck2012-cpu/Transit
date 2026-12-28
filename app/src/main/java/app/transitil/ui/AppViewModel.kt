@@ -26,6 +26,9 @@ import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
+import app.transitil.data.Street
+import app.transitil.data.StreetMatches
+import app.transitil.data.StreetSearch
 import app.transitil.data.TimetableDb
 import app.transitil.data.TimetableState
 import app.transitil.data.UpdateResult
@@ -38,6 +41,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,6 +73,9 @@ sealed interface NearbyState {
     data class Found(val stops: List<NearbyStop>) : NearbyState
 }
 
+/** Added to the city of a house that is not on the map. */
+const val ESTIMATED = " · מיקום משוער, באמצע הרחוב"
+
 enum class PlacesStatus { IDLE, LOADING, DONE, UNAVAILABLE }
 
 data class SearchResults(
@@ -75,6 +84,8 @@ data class SearchResults(
     val stops: List<Stop> = emptyList(),
     val places: List<Place> = emptyList(),
     val placesStatus: PlacesStatus = PlacesStatus.IDLE,
+    /** The house number in the query, when its street was found. */
+    val house: String? = null,
 ) {
     val isEmpty get() = lines.isEmpty() && stops.isEmpty() && places.isEmpty() && placesStatus == PlacesStatus.DONE
 }
@@ -167,24 +178,27 @@ class AppViewModel(private val services: Services) : ViewModel() {
                     emit(SearchResults())
                     return@flow
                 }
-                delay(120)
+                delay(40)
                 val near = location.value
                 val db = (state as? TimetableState.Ready)?.db
                 val hasLetters = q.any { it.isLetter() }
-                val wantsPlaces = q.length >= 3 && hasLetters
+                val found = if (q.length >= 2 && hasLetters) services.streets.search(q, near, 10) else StreetMatches(emptyList(), null)
+                val asksService = q.length >= 3 && hasLetters
                 val local = SearchResults(
                     query = q,
                     lines = db?.searchLines(q, near, 12).orEmpty(),
-                    stops = db?.searchStops(q, near, if (wantsPlaces) 5 else 15).orEmpty(),
-                    placesStatus = if (wantsPlaces) PlacesStatus.LOADING else PlacesStatus.DONE,
+                    stops = db?.searchStops(q, near, if (found.streets.isNotEmpty()) 3 else if (asksService) 5 else 15).orEmpty(),
+                    places = found.streets.map { it.asPlace(found.house) },
+                    house = found.house,
+                    placesStatus = if (asksService) PlacesStatus.LOADING else PlacesStatus.DONE,
                 )
                 emit(local)
-                if (!wantsPlaces) return@flow
+                if (!asksService) return@flow
                 // Ask the outside service only once typing pauses.
                 delay(450)
                 emit(
                     try {
-                        local.copy(places = services.places.search(q, near), placesStatus = PlacesStatus.DONE)
+                        local.copy(places = withService(q, near, found), placesStatus = PlacesStatus.DONE)
                     } catch (e: IOException) {
                         local.copy(placesStatus = PlacesStatus.UNAVAILABLE)
                     },
@@ -193,6 +207,25 @@ class AppViewModel(private val services: Services) : ViewModel() {
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), SearchResults())
+
+    /** The streets on the phone, with what only the service knows: house numbers, and places that are not streets. */
+    private suspend fun withService(query: String, near: GeoPoint?, found: StreetMatches): List<Place> {
+        val house = found.house
+        if (house == null || found.streets.isEmpty()) {
+            return found.streets.map { it.asPlace(null) } + StreetSearch.others(found.streets, services.places.search(query, near))
+        }
+        val exact = coroutineScope {
+            found.streets.take(3).map { street ->
+                async { StreetSearch.exactHouse(street, house, services.places.search("${street.name} $house ${street.city}", street.point)) }
+            }.awaitAll()
+        }
+        // Houses that are on the map go first.
+        return exact.filterNotNull() + found.streets.filterIndexed { i, _ -> exact.getOrNull(i) == null }.map { it.asPlace(house) }
+    }
+
+    /** With a house number the point is only an estimate, and [Place.area] says so wherever the place is kept. */
+    private fun Street.asPlace(house: String?) =
+        if (house == null) Place(name, city, point) else Place("$name $house", "$city$ESTIMATED", point)
 
     val mapTarget = MutableStateFlow<MapTarget?>(null)
 

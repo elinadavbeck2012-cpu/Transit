@@ -151,6 +151,15 @@ class ScreensTest {
         assertEquals(1, retries)
     }
 
+    @Test fun searchHouseNumber() {
+        val places = listOf(Place("אלף 10", "דוגמה", here), Place("אלף 10", "דוגמה אחרת" + app.transitil.ui.ESTIMATED, here))
+        show("search-house") {
+            SearchScreen("אלף 10", results(PlacesStatus.LOADING).copy(places = places, house = "10"), none, {}, {}, {}, {}, {}, {})
+        }
+        compose.onNodeWithText("מיקום משוער", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("בודק אם מספר הבית", substring = true).assertExists()
+    }
+
     @Test fun searchNothing() {
         show("search-empty") { SearchScreen("קקק", SearchResults("קקק", placesStatus = PlacesStatus.DONE), none, {}, {}, {}, {}, {}, {}) }
         compose.onNodeWithText("לא נמצאו תוצאות", substring = true).assertIsDisplayed()

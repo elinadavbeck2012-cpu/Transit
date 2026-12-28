@@ -24,8 +24,9 @@
     <string name="search_lines">קווים</string>
     <string name="search_stops">תחנות</string>
     <string name="search_places">כתובות ומקומות</string>
-    <string name="search_places_loading">מחפש כתובות…</string>
-    <string name="search_places_offline">חיפוש כתובות לא זמין כרגע. תחנות וקווים אפשר לחפש גם בלי אינטרנט.</string>
+    <string name="search_places_loading">מחפש עוד מקומות…</string>
+    <string name="search_house_loading">בודק אם מספר הבית מופיע במפה…</string>
+    <string name="search_places_offline">חיפוש מקומות ומספרי בית לא זמין כרגע. רחובות, תחנות וקווים אפשר לחפש גם בלי אינטרנט.</string>
     <string name="search_empty">לא נמצאו תוצאות. אפשר לנסות שם רחוב, שם תחנה או מספר קו.</string>
     <string name="search_start">אפשר לכתוב כתובת, שם של מקום או תחנה, מספר קו, או את המספר שעל שלט התחנה.</string>
     <string name="stop_code">תחנה %1$s</string>
@@ -186,6 +187,7 @@
     <string name="search_map_tip">אפשר גם לבחור נקודה בלחיצה ארוכה על המפה.</string>
     <string name="about_source_places">כתובות ומסלולים: Transitous</string>
     <string name="about_source_map">מפה: OpenFreeMap ו-OpenMapTiles</string>
+    <string name="about_source_streets">רשימת הרחובות: Overture Maps, לפי © OpenStreetMap contributors (ODbL)</string>
     <string name="about_source_osm">נתוני מפה: © OpenStreetMap contributors</string>
     <string name="about_source_code">קוד פתוח ברישיון Apache 2.0</string>
     <string name="about_privacy">פרטיות</string>

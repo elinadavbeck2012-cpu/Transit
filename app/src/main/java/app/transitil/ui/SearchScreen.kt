@@ -115,17 +115,25 @@ fun SearchScreen(
             if (results.lines.isNotEmpty() && !picking) item {
                 Section(stringResource(R.string.search_lines)) { results.lines.forEach { LineRow(it, it.description) { onLine(it) } } }
             }
-            if (results.stops.isNotEmpty()) item {
-                Section(stringResource(R.string.search_stops)) { results.stops.forEach { StopRow(it, { onStop(it) }) } }
+            fun stops() {
+                if (results.stops.isNotEmpty()) item {
+                    Section(stringResource(R.string.search_stops)) { results.stops.forEach { StopRow(it, { onStop(it) }) } }
+                }
             }
+            // A house number means an address.
+            if (results.house == null) stops()
+            if (results.places.isNotEmpty()) item {
+                Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
+            }
+            if (results.house != null) stops()
             when (results.placesStatus) {
-                PlacesStatus.LOADING -> item { Hint(stringResource(R.string.search_places_loading)) }
+                PlacesStatus.LOADING -> item {
+                    Hint(stringResource(if (results.house != null) R.string.search_house_loading else R.string.search_places_loading))
+                }
                 PlacesStatus.UNAVAILABLE -> item {
                     MessageCard(stringResource(R.string.search_places_offline), stringResource(R.string.retry), onAction = onRetry)
                 }
-                else -> if (results.places.isNotEmpty()) item {
-                    Section(stringResource(R.string.search_places)) { results.places.forEach { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
-                }
+                else -> Unit
             }
             if (results.isEmpty) item { Hint(stringResource(R.string.search_empty)) }
         }

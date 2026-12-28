@@ -9,6 +9,7 @@ import app.transitil.data.GinzburgRealtime
 import app.transitil.data.PlaceSearch
 import app.transitil.data.RealtimeSource
 import app.transitil.data.RoutePlanner
+import app.transitil.data.StreetSearch
 import app.transitil.data.TimetableStore
 import app.transitil.data.TimetableUpdateWorker
 import app.transitil.data.TransitousPlaceSearch
@@ -28,6 +29,7 @@ import okhttp3.OkHttpClient
 interface Services {
     val timetable: TimetableStore
     val places: PlaceSearch
+    val streets: StreetSearch
     val location: LocationSource
     val realtime: RealtimeSource
     val routes: RoutePlanner
@@ -61,6 +63,7 @@ open class TransitApp : Application() {
         return object : Services {
             override val timetable = TimetableStore(this@TransitApp, http, "$REPOSITORY/releases/download/timetable".toHttpUrl())
             override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
+            override val streets = StreetSearch { assets.open("streets.bin") }
             override val routes = TransitousRoutePlanner(
                 http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build(), "https://api.transitous.org/api/v5/plan".toHttpUrl(),
             )

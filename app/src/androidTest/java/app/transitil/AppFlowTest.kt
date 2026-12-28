@@ -161,8 +161,13 @@ class AppFlowTest {
     }
 
     @Test fun c_addressShowsStopsAround() {
-        search("דיזנגוף 50")
-        find(By.text("כתובות ומקומות"))
+        // Suggestions follow the letters, without pressing search.
+        search("דיזנג")
+        find(By.text("דיזנגוף"))
+        shot("40-search-letters")
+        type("דיזנגוף 50")
+        find(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
+        Thread.sleep(3_000)
         shot("07-search-address")
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         // From here to an address, with the real service. The location was allowed by the first test.

@@ -29,6 +29,7 @@
 - תחנות, קווים ולוחות זמנים: [משרד התחבורה](https://www.gov.il/he/pages/gtfs_general_transit_feed_specifications)
 - זמן אמת: [israel-public-transport-api](https://github.com/benyaming/israel-public-transport-api), שירות לא רשמי
 - כתובות ומסלולים: [Transitous](https://transitous.org/sources/)
+- רשימת הרחובות: [Overture Maps](https://docs.overturemaps.org/attribution/), לפי © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/)
 - מפה: [OpenFreeMap](https://openfreemap.org/), © [OpenMapTiles](https://openmaptiles.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 
 האפליקציה אינה קשורה למשרד התחבורה או למפעילים.
