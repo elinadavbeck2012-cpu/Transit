@@ -69,8 +69,9 @@ import app.transitil.ui.LineScreen
 import app.transitil.ui.LineState
 import app.transitil.ui.LocalAlerts
 import app.transitil.ui.LocalStars
-import app.transitil.ui.MapScreen
-import app.transitil.ui.MapTarget
+import app.transitil.ui.NearPlaceScreen
+import app.transitil.ui.StopScreen
+import app.transitil.ui.Shown
 import app.transitil.ui.PlaceDraft
 import app.transitil.ui.PlaceScreen
 import app.transitil.ui.RouteRequest
@@ -109,7 +110,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val HOME = "home"
-private const val MAP = "map"
+private const val STOP = "stop/{stop}"
+private const val NEAR = "near"
 private const val FAVORITES = "favorites"
 private const val SEARCH = "search"
 private const val ABOUT = "about"
@@ -145,12 +147,6 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         vm.resumeAlerts()
     }
 
-    fun showOnMap(target: MapTarget) {
-        vm.mapTarget.value = target
-        // Opening the tab would restore the screen that was open above the map, such as this same line or search.
-        if (!nav.popBackStack(MAP, false)) nav.openTab(MAP, restore = false)
-    }
-
     /** Trains are like an app of their own: no bar at the bottom, and a button to leave. */
     fun openTrains() = nav.navigate(TRAINS) { launchSingleTop = true }
     fun exitTrains() {
@@ -159,7 +155,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     }
 
     fun openStop(stop: Stop) {
-        if (stop.mode != Mode.RAIL) return showOnMap(MapTarget.AtStop(stop.id))
+        if (stop.mode != Mode.RAIL) return nav.navigate("stop/${stop.id}")
         vm.trainFrom.value = stop
         if (!nav.popBackStack(TRAINS, false)) openTrains()
     }
@@ -174,7 +170,6 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         vm.setRoute(RouteRequest(place))
         nav.navigate(ROUTE) { launchSingleTop = true }
     }
-    val pointName = stringResource(R.string.map_point)
     val places by vm.places.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val iconNames = PlaceIcon.entries.associateWith { stringResource(it.label()) }
@@ -237,9 +232,9 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     CompositionLocalProvider(LocalStars provides stars, LocalAlerts provides bells) { Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (route == HOME || route == MAP || route == FAVORITES) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            if (route == HOME || route == FAVORITES) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 listOf(
-                    Triple(HOME, R.string.nav_home, R.drawable.ic_home), Triple(MAP, R.string.nav_map, R.drawable.ic_map),
+                    Triple(HOME, R.string.nav_home, R.drawable.ic_home),
                     Triple(FAVORITES, R.string.favorites, R.drawable.ic_star),
                 ).forEach { (r, label, icon) ->
                     NavigationBarItem(route == r, { nav.openTab(r) }, { Icon(painterResource(icon), null) }, label = { Text(stringResource(label)) })
@@ -255,39 +250,29 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 HomeScreen(
                     timetable, nearby, arrivals, updating, denied, padding,
                     onSearch = ::openSearch, onAbout = { nav.navigate(ABOUT) },
-                    onStop = { showOnMap(MapTarget.AtStop(it.id)) }, onAskPermission = askPermission,
+                    onStop = ::openStop, onAskPermission = askPermission,
                     onAppSettings = appSettings, onLocationSettings = locationSettings, onDownload = vm::updateTimetable,
                     appUpdate = appUpdate, onInstall = vm::installApp,
                     places = places, onPlace = ::routeTo, onNewPlace = { newPlace(it) },
                     alert = alert, onStopAlert = vm::stopAlerts, restDay = restDay(Instant.now()),
                 )
             }
-            composable(MAP) {
-                val stops by vm.stopsGeoJson.collectAsStateWithLifecycle()
-                val target by vm.mapTarget.collectAsStateWithLifecycle()
+            composable(STOP, listOf(navArgument("stop") { type = NavType.IntType })) { entry ->
+                val id = entry.arguments?.getInt("stop") ?: 0
                 val details by vm.stopDetails.collectAsStateWithLifecycle()
-                val nearPlace by vm.stopsNearPlace.collectAsStateWithLifecycle()
-                val me by vm.location.collectAsStateWithLifecycle()
-                val nearby by vm.nearby.collectAsStateWithLifecycle()
                 val arrivals by vm.stopArrivals.collectAsStateWithLifecycle()
-                MapScreen(
-                    dark, stops, target, details, arrivals, nearPlace, me, padding,
-                    onSearch = ::openSearch,
-                    onStop = { vm.mapTarget.value = MapTarget.AtStop(it) },
-                    onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=${stop ?: -1}") },
-                    onRefresh = vm::refreshArrivals,
-                    onClosePanel = { vm.mapTarget.value = null },
-                    onLocate = {
-                        when (nearby) {
-                            app.transitil.ui.NearbyState.NeedsPermission -> if (denied) appSettings() else askPermission()
-                            app.transitil.ui.NearbyState.LocationOff -> locationSettings()
-                            else -> Unit
-                        }
-                    },
-                    onAbout = { nav.navigate(ABOUT) },
-                    onRoute = ::routeTo,
-                    onPoint = { vm.mapTarget.value = MapTarget.AtPlace(Place(pointName, "", it)) },
+                LaunchedEffect(id) { vm.shown.value = Shown.AtStop(id) }
+                StopScreen(
+                    details?.takeIf { it.stop.id == id || id in it.members }, arrivals, padding, onBack = { nav.popBackStack() },
+                    onLine = { line, stop -> nav.navigate("line/${line.routeId}?stop=$stop") }, onRefresh = vm::refreshArrivals, onRoute = ::routeTo,
                 )
+            }
+            composable(NEAR) {
+                val request by vm.routeRequest.collectAsStateWithLifecycle()
+                val stops by vm.stopsNearPlace.collectAsStateWithLifecycle()
+                val place = request?.to
+                LaunchedEffect(place) { if (place == null) nav.popBackStack(HOME, false) else vm.shown.value = Shown.AtPlace(place) }
+                NearPlaceScreen(place ?: return@composable, stops, padding, { nav.popBackStack() }, ::openStop)
             }
             composable(FAVORITES) {
                 val arrivals by vm.favoriteArrivals.collectAsStateWithLifecycle()
@@ -358,7 +343,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                     },
                     onTrip = { vm.trip.value = it; nav.navigate(TRIP) }, onRetry = vm::plan,
                     onAskPermission = askPermission, onAppSettings = appSettings, onLocationSettings = locationSettings,
-                    onStopsNear = { request?.let { showOnMap(MapTarget.AtPlace(it.to)) } }, onAbout = { nav.navigate(ABOUT) },
+                    onStopsNear = { nav.navigate(NEAR) }, onAbout = { nav.navigate(ABOUT) },
                     onSavePlace = request?.takeIf { !it.trains }?.to?.takeIf { to -> places.none { it.lat == to.point.lat && it.lon == to.point.lon } }
                         ?.let { to -> { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR, to) } },
                 )
@@ -404,7 +389,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 SearchScreen(
                     query, results, padding, vm::setQuery, onBack = { nav.popBackStack() },
                     onLine = { nav.navigate("line/${it.routeId}") },
-                    onStop = { showOnMap(MapTarget.AtStop(it.id)) },
+                    onStop = ::openStop,
                     onPlace = ::routeTo,
                     onRetry = vm::retryPlaces, saved = places, recent = recent, onClearRecent = { vm.clearRecent() },
                 )
@@ -452,12 +437,12 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     } }
 }
 
-private fun NavHostController.openTab(route: String, restore: Boolean = true) {
+private fun NavHostController.openTab(route: String) {
     // Home is always at the bottom. Navigating to it would restore whatever was last open above it, such as an old search.
     if (route == HOME) popBackStack(HOME, inclusive = false, saveState = true)
     else navigate(route) {
         popUpTo(HOME) { saveState = true }
         launchSingleTop = true
-        restoreState = restore
+        restoreState = true
     }
 }

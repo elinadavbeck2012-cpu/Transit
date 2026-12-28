@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,7 +73,7 @@ fun SearchScreen(
     // The field keeps its own text: a value that travels through a flow can drop fast typing.
     var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+    Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
             TextField(
@@ -95,9 +97,11 @@ fun SearchScreen(
                 ),
             )
         }
+        val list = rememberLazyListState()
+        LaunchedEffect(query) { list.scrollToItem(0) }
         LazyColumn(
-            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (query.isBlank()) {
                 if (onMyLocation != null) item { Section(null) { PlaceRow(R.drawable.ic_locate, stringResource(R.string.my_place), "", onMyLocation) } }
@@ -110,23 +114,25 @@ fun SearchScreen(
                         TextButton(onClearRecent) { Text(stringResource(R.string.clear_recent)) }
                     }
                 }
-                if (!picking) item { Hint(stringResource(R.string.search_start) + "\n\n" + stringResource(R.string.search_map_tip)) }
+                if (!picking) item { Hint(stringResource(R.string.search_start)) }
                 return@LazyColumn
             }
             if (results.lines.isNotEmpty() && !picking) item {
                 Section(stringResource(R.string.search_lines)) { results.lines.forEach { LineRow(it, it.description) { onLine(it) } } }
             }
+            // The keyboard covers half the screen, and the start of both lists must fit above it.
+            val alone = results.placesStatus != PlacesStatus.LOADING && (results.places.isEmpty() || results.stops.isEmpty())
+            val addressesFirst = results.house != null || results.addressesFirst
             fun stops() {
                 if (results.stops.isNotEmpty()) item {
-                    Section(stringResource(R.string.search_stops)) { Expandable(results.stops, if (results.places.isEmpty()) 8 else 3, query) { StopRow(it, { onStop(it) }) } }
+                    Section(stringResource(R.string.search_stops)) { Expandable(results.stops, if (alone) 8 else 2, query) { StopRow(it, { onStop(it) }) } }
                 }
             }
-            // A house number means an address.
-            if (results.house == null) stops()
+            if (!addressesFirst) stops()
             if (results.places.isNotEmpty()) item {
-                Section(stringResource(R.string.search_places)) { Expandable(results.places, 8, query) { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
+                Section(stringResource(R.string.search_places)) { Expandable(results.places, if (alone || results.house != null) 8 else 2, query) { PlaceRow(R.drawable.ic_pin, it.name, it.area) { onPlace(it) } } }
             }
-            if (results.house != null) stops()
+            if (addressesFirst) stops()
             when (results.placesStatus) {
                 PlacesStatus.LOADING -> item {
                     Hint(stringResource(if (results.house != null) R.string.search_house_loading else R.string.search_places_loading))

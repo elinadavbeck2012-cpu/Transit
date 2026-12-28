@@ -116,6 +116,8 @@ class AppFlowTest {
         throw AssertionError("keeps changing: $selector")
     }
 
+    private fun keyboardOpen() = "mInputShown=true" in device.executeShellCommand("dumpsys input_method")
+
     private fun shot(name: String, settle: Long = 1_500) {
         Thread.sleep(settle)
         assertTrue(device.takeScreenshot(File(dir, "$name.png")))
@@ -148,7 +150,7 @@ class AppFlowTest {
         find(By.text("הגעות"))
         // The live service is outside our control. Either it answered, or the screen says that it did not.
         find(By.text(Pattern.compile("זמן אמת נבדק.*|אין זמן אמת כרגע.*")))
-        shot("04-stop-on-map", 12_000)
+        shot("04-stop", 3_000)
         tap(By.text("כל הקווים"))
         shot("21-all-lines")
         tap(By.text("הגעות"))
@@ -168,15 +170,25 @@ class AppFlowTest {
 
     @Test fun c_addressShowsStopsAround() {
         search("הרצל")
-        tap(By.textStartsWith("ראה עוד"))
-        // The button to close the list is far below the screen by now.
-        assertTrue("did not open", device.wait(Until.gone(By.textStartsWith("ראה עוד")), wait))
+        // Addresses and stops are both in view above the keyboard, and nobody pressed its search button.
+        assertTrue("the keyboard is closed", keyboardOpen())
+        find(By.text("כתובות ומקומות"))
+        find(By.textContains("· תחנה "))
+        shot("43-search-letters")
+        device.pressBack() // Closes the keyboard.
+        find(By.textStartsWith("ראה עוד"))
+        device.findObjects(By.textStartsWith("ראה עוד")).maxBy { it.visibleBounds.top }.click()
+        Thread.sleep(2_000)
         assertTrue("no more stops", device.findObjects(By.textContains("· תחנה ")).size > 3)
-        shot("43-search-more")
+        shot("48-search-more")
         // Suggestions follow the letters, without pressing search.
         type("דיזנג")
         find(By.text("דיזנגוף"))
         shot("40-search-letters")
+        // A place that is not a street, from the service, also without pressing search.
+        type("איכילוב")
+        find(By.textContains("איכילוב").clazz("android.widget.TextView"))
+        shot("49-search-place", 3_000)
         type("דיזנגוף 50")
         find(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         Thread.sleep(3_000)
@@ -219,14 +231,11 @@ class AppFlowTest {
         repeat(4) { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20) }
         tap(By.text("תחנות ליד היעד"))
         find(By.text("תחנות ליד המקום"))
-        shot("08-address-on-map", 12_000)
-    }
-
-    @Test fun d_mapOfTheCountry() {
-        tap(By.text("מפה"))
-        shot("09-map", 12_000)
-        tap(By.desc("המיקום שלי"))
-        shot("10-map-me", 8_000)
+        shot("08-stops-near-address", 3_000)
+        tap(By.textContains("· תחנה "))
+        find(By.text("הגעות"))
+        tap(By.desc("חזרה"))
+        find(By.text("תחנות ליד המקום"))
     }
 
     @Test fun e_worksWithoutInternet() {
@@ -242,8 +251,8 @@ class AppFlowTest {
         shot("27-offline-route")
         tap(By.desc("חזרה"))
         find(By.text("לפי לוח זמנים"))
-        shot("11-offline-map", 8_000)
-        device.pressBack()
+        shot("11-offline-stop", 2_000)
+        launch()
         search("הרצל רחובות")
         device.pressEnter() // Closes the keyboard, which covers the message.
         find(By.textStartsWith("חיפוש מקומות ומספרי בית לא זמין"))
@@ -271,60 +280,33 @@ class AppFlowTest {
         tap(By.textContains("בנייני האומה"))
         tap(By.textStartsWith("לכיוון"))
         find(By.text("לוח זמנים"))
-        // A stop on the line leads back to the map. The first one may be a depot where nobody may board.
+        // A stop on the line opens its arrivals. The first one may be a depot where nobody may board.
         Thread.sleep(3_000)
         find(By.scrollable(true)).children.filter { it.isClickable }[1].click()
         find(By.text("הגעות"))
-        shot("18-map-from-line", 10_000)
-        // Back into a line and out again: the map must still be drawn both times.
+        shot("18-stop-from-line", 3_000)
+        // Back into a line and out again: its map must still be drawn both times.
         tap(By.textStartsWith("לכיוון"))
         find(By.text("לוח זמנים"))
         shot("19-line-again", 10_000)
-        tap(By.desc("חזרה"))
-        find(By.text("הגעות"))
-        shot("20-map-after-back", 8_000)
-        // A search that starts on the map ends on the map.
-        search("5200")
-        tap(By.textContains("בנייני האומה"))
-        find(By.text("הגעות"))
-        tap(By.desc("סגירה"))
-        assertTrue("the panel is still open", device.wait(Until.gone(By.text("הגעות")), wait))
-
         tap(By.textContains("OpenFreeMap"))
         tap(By.text("בדיקת עדכון"))
         find(By.text(Pattern.compile("לוחות הזמנים עודכנו.*|יש לך את הלוחות.*|העדכון לא זמין.*")))
         shot("15-update-check")
         tap(By.desc("חזרה"))
-        tap(By.text("בית"))
-        find(By.text("לאן נוסעים?"))
-        tap(By.text("מפה"))
-        find(By.desc("המיקום שלי"))
+        find(By.text("לוח זמנים"))
+        shot("20-line-after-back", 8_000)
+        tap(By.desc("חזרה"))
+        find(By.text("הגעות"))
+        launch()
+        assertNull("the map is still in the bar", device.findObject(By.text("מפה")))
+        tap(By.text("מועדפים"))
+        find(By.text("הוספת מקום"))
         tap(By.text("בית"))
         find(By.text("לאן נוסעים?"))
     }
 
-    @Test fun h_mapRetryAfterTheConnectionReturns() {
-        network(false)
-        val connected = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
-        assumeFalse("this emulator cannot turn its network off", connected)
-        // The light map is already in the phone's cache by now. The dark one is not.
-        device.executeShellCommand("cmd uimode night yes")
-        Thread.sleep(3_000)
-        tap(By.text("מפה"))
-        find(By.text("ניסיון נוסף"))
-        shot("16-map-offline", 5_000)
-        network(true)
-        // The emulator's network needs a moment. The message goes away at once and returns if loading fails again.
-        val loaded = (1..5).any {
-            tap(By.text("ניסיון נוסף"))
-            Thread.sleep(16_000)
-            !device.hasObject(By.text("ניסיון נוסף"))
-        }
-        shot("17-map-after-retry")
-        assertTrue("the map did not load after the connection returned", loaded)
-    }
-
-    @Test fun h2_trainsAreOnTheirOwn() {
+    @Test fun h_trainsAreOnTheirOwn() {
         tap(By.text("רכבות"))
         find(By.text("חיפוש רכבות"))
         assertTrue("the bar is still there", device.wait(Until.gone(By.text("מועדפים")), wait))

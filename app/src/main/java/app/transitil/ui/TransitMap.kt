@@ -1,17 +1,19 @@
 package app.transitil.ui
 
 import android.graphics.Color
-import android.graphics.RectF
 import android.opengl.GLES20
 import android.view.Gravity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -19,8 +21,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
@@ -30,7 +35,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.transitil.R
 import app.transitil.data.GeoPoint
-import app.transitil.data.Mode
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
@@ -45,7 +49,6 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.has
-import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.not
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
@@ -63,18 +66,8 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
-import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
-import org.maplibre.android.style.layers.PropertyFactory.textAnchor
-import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textField
-import org.maplibre.android.style.layers.PropertyFactory.textFont
-import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
-import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
-import org.maplibre.android.style.layers.PropertyFactory.textOffset
-import org.maplibre.android.style.layers.PropertyFactory.textOptional
-import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /** Where the camera should go. A new [key] moves it again even to the same place. */
@@ -83,7 +76,6 @@ data class CameraTarget(val points: List<GeoPoint>, val zoom: Double, val key: A
 /** Replaced in tests that cannot run the native map. */
 val LocalMapEnabled = staticCompositionLocalOf { true }
 
-private const val STOPS = "transit-stops"
 private const val PATH = "transit-path"
 private const val PATH_STOPS = "transit-path-stops"
 private const val PIN = "transit-pin"
@@ -92,13 +84,9 @@ private const val VEHICLES = "transit-vehicles"
 private const val STYLE_WAIT_MS = 12_000L
 private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
 
-/**
- * Shown when the map cannot be downloaded. Without a background layer the screen would be black. The letters come
- * from the APK, because stops are not drawn at all until the letters of their names have loaded.
- */
-private fun blankStyle(color: Int) = """{"version":8,"glyphs":"asset://fonts/{fontstack}/{range}.pbf","sources":{},
+/** Shown when the map cannot be downloaded. Without a background layer the screen would be black. */
+private fun blankStyle(color: Int) = """{"version":8,"sources":{},
     "layers":[{"id":"background","type":"background","paint":{"background-color":"#%06x"}}]}""".format(color and 0xFFFFFF)
-private val FONT = arrayOf("Noto Sans Regular")
 
 private fun List<GeoPoint>.asPoints() = joinToString(",", """{"type":"FeatureCollection","features":[""", "]}") {
     """{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[${it.lon},${it.lat}]}}"""
@@ -113,16 +101,11 @@ fun TransitMap(
     label: String,
     camera: CameraTarget?,
     modifier: Modifier = Modifier,
-    stopsGeoJson: String? = null,
     path: List<GeoPoint> = emptyList(),
     pathStops: List<GeoPoint> = emptyList(),
     pin: GeoPoint? = null,
     me: GeoPoint? = null,
     vehicles: List<GeoPoint> = emptyList(),
-    attempt: Int = 0,
-    onStop: (Int) -> Unit = {},
-    onLongPress: (GeoPoint) -> Unit = {},
-    onLoadFailed: (Boolean) -> Unit = {},
 ) {
     if (!LocalMapEnabled.current) return
     val context = LocalContext.current
@@ -131,12 +114,8 @@ fun TransitMap(
     val brand = colors.primary.toArgb()
     val onBrand = colors.onPrimary.toArgb()
     val background = colors.background.toArgb()
-    val text = colors.onBackground.toArgb()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
-    val currentOnStop by rememberUpdatedState(onStop)
-    val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val currentOnFailed by rememberUpdatedState(onLoadFailed)
     var saved by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
     var shownKey by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -188,42 +167,25 @@ fun TransitMap(
                 // Without a size yet, or after closing, the position is meaningless and would reopen as a black map.
                 if (view.width > 0 && !view.isDestroyed) m.cameraPosition.target?.let { saved = doubleArrayOf(it.latitude, it.longitude, m.cameraPosition.zoom) }
             }
-            m.addOnMapClickListener { point ->
-                val p = m.projection.toScreenLocation(point)
-                val r = 24 * context.resources.displayMetrics.density
-                val hit = m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), "stops-icon", "stops-dot", "stops-cluster")
-                val stop = hit.filter { it.hasProperty("id") }.minByOrNull {
-                    val g = it.geometry() as org.maplibre.geojson.Point
-                    val s = m.projection.toScreenLocation(LatLng(g.latitude(), g.longitude()))
-                    (s.x - p.x) * (s.x - p.x) + (s.y - p.y) * (s.y - p.y)
-                }
-                when {
-                    stop != null -> currentOnStop(stop.getNumberProperty("id").toInt())
-                    hit.isNotEmpty() -> m.animateCamera(CameraUpdateFactory.newLatLngZoom(point, m.cameraPosition.zoom + 2))
-                }
-                hit.isNotEmpty()
-            }
-            m.addOnMapLongClickListener { currentOnLongPress(GeoPoint(it.latitude, it.longitude)); true }
             map = m
         }
     }
 
-    LaunchedEffect(map, dark, attempt) {
+    LaunchedEffect(map, dark) {
         val m = map ?: return@LaunchedEffect
         style = null
         fun ready(s: Style) {
             preferHebrew(s)
             // Tall buildings hide the streets and stops behind them.
             s.layers.filterIsInstance<FillExtrusionLayer>().forEach { s.removeLayer(it) }
-            addLayers(s, context, brand, onBrand, background, text)
+            addLayers(s, context, brand, onBrand, background)
             style = s
         }
         var failed = false
         fun giveUp() {
-            // Without a connection the stops are still drawn, on an empty background.
+            // Without a connection the line is still drawn, on an empty background.
             if (!failed && style == null) {
                 failed = true
-                currentOnFailed(true)
                 m.setStyle(Style.Builder().fromJson(blankStyle(background))) { ready(it) }
             }
         }
@@ -231,7 +193,6 @@ fun TransitMap(
         view.addOnDidFailLoadingMapListener(failure)
         try {
             m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/${if (dark) "dark" else "liberty"}")) {
-                currentOnFailed(false)
                 ready(it)
             }
             // A weak connection can hang without ever failing.
@@ -244,7 +205,6 @@ fun TransitMap(
     }
 
     fun set(source: String, json: String) { (style?.getSource(source) as? GeoJsonSource)?.setGeoJson(json) }
-    LaunchedEffect(style, stopsGeoJson) { set(STOPS, stopsGeoJson ?: EMPTY) }
     LaunchedEffect(style, path) { set(PATH, path.asLine()) }
     LaunchedEffect(style, pathStops) { set(PATH_STOPS, pathStops.asPoints()) }
     LaunchedEffect(style, pin) { set(PIN, listOfNotNull(pin).asPoints()) }
@@ -284,7 +244,7 @@ private fun preferHebrew(style: Style) {
         .forEach { it.setProperties(textField(Expression.coalesce(get("name:he"), get("name")))) }
 }
 
-private fun addLayers(style: Style, context: android.content.Context, brand: Int, onBrand: Int, background: Int, text: Int) {
+private fun addLayers(style: Style, context: android.content.Context, brand: Int, onBrand: Int, background: Int) {
     val density = context.resources.displayMetrics.density
     fun icon(name: String, drawable: Int, circle: Boolean) {
         val size = ((if (circle) 28 else 36) * density).toInt()
@@ -304,10 +264,7 @@ private fun addLayers(style: Style, context: android.content.Context, brand: Int
         d.draw(canvas)
         style.addImage(name, bitmap)
     }
-    icon("mode-3", Mode.BUS.icon(), true)
-    icon("mode-2", Mode.RAIL.icon(), true)
-    icon("mode-0", Mode.TRAM.icon(), true)
-    icon("mode-5", Mode.CABLE.icon(), true)
+    icon("bus", R.drawable.ic_bus, true)
     icon("pin", R.drawable.ic_pin, false)
 
     style.addSource(GeoJsonSource(PATH, EMPTY))
@@ -317,22 +274,6 @@ private fun addLayers(style: Style, context: android.content.Context, brand: Int
     style.addLayer(CircleLayer("path-stops", PATH_STOPS).withProperties(
         circleRadius(4.5f), circleColor(background), circleStrokeColor(brand), circleStrokeWidth(2.5f)))
 
-    style.addSource(GeoJsonSource(STOPS, EMPTY,
-        GeoJsonOptions().withCluster(true).withClusterMaxZoom(13).withClusterRadius(60)))
-    val single = not(has("point_count"))
-    style.addLayer(CircleLayer("stops-cluster", STOPS).withFilter(has("point_count")).withProperties(
-        circleColor(brand), circleStrokeColor(background), circleStrokeWidth(2f),
-        circleRadius(Expression.step(get("point_count"), literal(14f), Expression.stop(20, 18f), Expression.stop(200, 23f), Expression.stop(2000, 28f)))))
-    style.addLayer(SymbolLayer("stops-count", STOPS).withFilter(has("point_count")).withProperties(
-        textField(get("point_count_abbreviated")), textFont(FONT), textSize(13f), textColor(onBrand), textAllowOverlap(true)))
-    style.addLayer(CircleLayer("stops-dot", STOPS).withFilter(single).withProperties(
-        circleColor(brand), circleRadius(5f), circleStrokeColor(background), circleStrokeWidth(1.5f)).apply { maxZoom = 14.5f })
-    style.addLayer(SymbolLayer("stops-icon", STOPS).withFilter(single).withProperties(
-        iconImage(Expression.concat(literal("mode-"), Expression.toString(get("kind")))), iconAllowOverlap(true)).apply { minZoom = 14.5f })
-    style.addLayer(SymbolLayer("stops-name", STOPS).withFilter(single).withProperties(
-        textField(get("name")), textFont(FONT), textSize(12f), textColor(text), textHaloColor(background), textHaloWidth(1.5f),
-        textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.3f)), textOptional(true)).apply { minZoom = 15.5f })
-
     style.addSource(GeoJsonSource(PIN, EMPTY))
     style.addLayer(SymbolLayer("pin-icon", PIN).withProperties(
         iconImage("pin"), iconAllowOverlap(true), iconAnchor(Property.ICON_ANCHOR_BOTTOM)))
@@ -340,5 +281,14 @@ private fun addLayers(style: Style, context: android.content.Context, brand: Int
     style.addLayer(CircleLayer("me-dot", ME).withProperties(
         circleColor(0xFF2F7DE1.toInt()), circleRadius(7f), circleStrokeColor(Color.WHITE), circleStrokeWidth(3f)))
     style.addSource(GeoJsonSource(VEHICLES, EMPTY))
-    style.addLayer(SymbolLayer("vehicle-icon", VEHICLES).withProperties(iconImage("mode-3"), iconAllowOverlap(true), iconSize(1.35f)))
+    style.addLayer(SymbolLayer("vehicle-icon", VEHICLES).withProperties(iconImage("bus"), iconAllowOverlap(true), iconSize(1.35f)))
 }
+
+/** The map licences require this credit to stay visible. */
+@Composable
+fun MapCredit(onClick: () -> Unit, modifier: Modifier = Modifier) = Text(
+    "\u2066" + stringResource(R.string.map_credit) + "\u2069",
+    modifier.background(MaterialTheme.colorScheme.background.copy(alpha = .8f)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+    // Keeps its size with large text, so that it does not cover the map.
+    style = MaterialTheme.typography.labelSmall, fontSize = with(LocalDensity.current) { 12.dp.toSp() },
+)

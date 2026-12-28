@@ -4,7 +4,6 @@ import app.transitil.data.GeoPoint
 import app.transitil.data.IsraelZone
 import app.transitil.data.Mode
 import java.time.LocalDate
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,12 +64,6 @@ class TimetableDbTest {
         assertEquals("תחנת דרום", train.directions.single().headsign)
         assertTrue(train.directions.single().path.isEmpty())
         assertEquals("תחנת דרום", db.linesAt(105).single().description)
-    }
-
-    @Test fun `map data is valid and has no platforms or closed stops`() {
-        val features = JSONObject(db.stopsGeoJson()).getJSONArray("features")
-        val ids = (0 until features.length()).map { features.getJSONObject(it).getJSONObject("properties").getInt("id") }
-        assertEquals(setOf(100, 101, 103, 200), ids.toSet())
     }
 
     @Test fun `timetable expires the day after its last date`() {

@@ -45,24 +45,6 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
         )
     }
 
-    /** Stops as GeoJSON for the map. Platforms are represented by their station. */
-    fun stopsGeoJson(): String = buildString {
-        append("""{"type":"FeatureCollection","features":[""")
-        var first = true
-        db.rawQuery("select id, name, lat, lon, kind from stop where kind >= 0 and kind != $RAIL and parent is null", null).use { c ->
-            while (c.moveToNext()) {
-                if (!first) append(',')
-                first = false
-                append("""{"type":"Feature","properties":{"id":""").append(c.getInt(0))
-                append(""","kind":""").append(c.getInt(4))
-                append(""","name":""").append(org.json.JSONObject.quote(c.getString(1)))
-                append("""},"geometry":{"type":"Point","coordinates":[""")
-                append(c.getInt(3) / 1e6).append(',').append(c.getInt(2) / 1e6).append("]}}")
-            }
-        }
-        append("]}")
-    }
-
     fun stop(id: Int): Stop? = db.list("$STOP where id = ?", id) { it.stop() }.firstOrNull()
 
     /** The stop, or its station when it is a platform. */

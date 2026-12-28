@@ -15,13 +15,11 @@
     <string name="stations_saved">תחנות מועדפות</string>
     <string name="trains_saved">קווי רכבת מועדפים</string>
     <string name="stations_near">תחנות רכבת קרובות</string>
-    <string name="nav_map">מפה</string>
     <string name="home_title">לאן נוסעים?</string>
     <string name="search_hint">כתובת, מקום, תחנה או קו</string>
     <string name="about">מידע ומקורות</string>
     <string name="back">חזרה</string>
     <string name="clear">ניקוי</string>
-    <string name="close">סגירה</string>
     <string name="retry">ניסיון נוסף</string>
     <string name="nearby_title">תחנות קרובות</string>
     <string name="nearby_permission">כדי למצוא תחנות סביבך, האפליקציה צריכה גישה למיקום. אפשר גם לחפש בלי זה.</string>
@@ -94,10 +92,8 @@
     <string name="line_no_path">לקו הזה אין תוואי מדויק בנתונים, ולכן מוצגות התחנות בלבד.</string>
     <string name="change_direction">החלפת כיוון</string>
     <string name="line_missing">הקו לא נמצא בלוח הזמנים הנוכחי.</string>
-    <string name="map_label">מפת תחנות</string>
-    <string name="map_offline">המפה לא נטענה. בודקים את החיבור לאינטרנט?</string>
+    <string name="map_label">מפת הקו</string>
     <string name="map_credit">© OpenFreeMap © OpenMapTiles © OpenStreetMap</string>
-    <string name="my_location">המיקום שלי</string>
     <string name="stops_near_place">תחנות ליד המקום</string>
     <string name="meters">%1$d מ׳</string>
     <string name="kilometers">%1$s ק״מ</string>
@@ -214,8 +210,6 @@
     <string name="open_line">מיקום הקו, תחנות ולוח זמנים</string>
     <string name="may_miss">האיחור עלול לגרום לפספס את ההחלפה הבאה.</string>
     <string name="arrive_at">הגעה ב-%1$s, לפי לוח זמנים</string>
-    <string name="map_point">נקודה על המפה</string>
-    <string name="search_map_tip">אפשר גם לבחור נקודה בלחיצה ארוכה על המפה.</string>
     <string name="about_source_places">כתובות ומסלולים: Transitous</string>
     <string name="about_source_map">מפה: OpenFreeMap ו-OpenMapTiles</string>
     <string name="about_source_streets">רשימת הרחובות: Overture Maps, לפי © OpenStreetMap contributors (ODbL)</string>

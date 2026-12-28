@@ -1,5 +1,7 @@
 package app.transitil
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
 import app.transitil.ui.StationPicker
 import app.transitil.ui.TrainsState
 import app.transitil.ui.TrainsScreen
@@ -66,8 +68,8 @@ import app.transitil.ui.LineState
 import app.transitil.ui.LocalAlerts
 import app.transitil.ui.LocalMapEnabled
 import app.transitil.ui.LocalStars
-import app.transitil.ui.MapScreen
-import app.transitil.ui.MapTarget
+import app.transitil.ui.NearPlaceScreen
+import app.transitil.ui.StopScreen
 import app.transitil.ui.NearbyState
 import app.transitil.ui.NearbyStop
 import app.transitil.ui.PlaceDraft
@@ -170,9 +172,24 @@ class ScreensTest {
         val stops = (1..12).map { stop.copy(id = 9000 + it, name = "אלף/רחוב $it") }
         show("search-more") { SearchScreen("אלף", results(PlacesStatus.DONE).copy(stops = stops, lines = emptyList()), none, {}, {}, {}, {}, {}, {}) }
         compose.onNodeWithText("אלף/רחוב 4").assertDoesNotExist()
-        compose.onNodeWithText("ראה עוד (9)").performClick()
+        compose.onNodeWithText("ראה עוד (10)").performClick()
         compose.onNodeWithText("אלף/רחוב 12").assertExists()
         compose.onNodeWithText("הצג פחות").assertExists()
+    }
+
+    /** What is left of a phone's screen above its keyboard. Pressing search only closes the keyboard, so both lists must begin here. */
+    @Test fun addressesAndStopsFitAboveTheKeyboard() {
+        val stop = nearby.first().stop
+        val stops = (1..12).map { stop.copy(id = 9000 + it, name = "אלף/רחוב $it") }
+        val places = (1..9).map { Place("רחוב $it", "דוגמה", here) }
+        show("search-keyboard") {
+            Box(Modifier.height(470.dp)) {
+                SearchScreen("אלף", SearchResults("אלף", stops = stops, places = places, placesStatus = PlacesStatus.LOADING, addressesFirst = true), none, {}, {}, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("רחוב 1").assertIsDisplayed()
+        compose.onNodeWithText("רחוב 2").assertIsDisplayed()
+        compose.onNodeWithText("אלף/רחוב 1").assertIsDisplayed()
     }
 
     @Test fun searchNothing() {
@@ -194,15 +211,13 @@ class ScreensTest {
         )
     }
 
-    @Composable private fun Stop(dark: Boolean, state: StopArrivals, onLine: (Int?) -> Unit = {}, onRefresh: () -> Unit = {}) = MapScreen(
-        dark, null, MapTarget.AtStop(100), StopDetails(db.stop(100)!!, db.linesAt(100)), state, null, null, none,
-        {}, {}, { _, stop -> onLine(stop) }, onRefresh, {}, {}, {},
-    )
+    @Composable private fun Stop(state: StopArrivals, onLine: (Int?) -> Unit = {}, onRefresh: () -> Unit = {}) =
+        StopScreen(StopDetails(db.stop(100)!!, db.linesAt(100)), state, none, {}, { _, stop -> onLine(stop) }, onRefresh, {})
 
     @Test fun stopPanel() {
         var opened: Int? = null
         var refreshed = 0
-        show("stop") { Stop(true, arrivals(), { opened = it }, { refreshed++ }) }
+        show("stop") { Stop(arrivals(), { opened = it }, { refreshed++ }) }
         compose.onNodeWithText("זמן אמת נבדק לפני 10 שנ׳").assertIsDisplayed()
         compose.onNodeWithText("(סטה מהמסלול)", substring = true).assertIsDisplayed()
         compose.onNodeWithText("פירוט").performClick()
@@ -216,17 +231,23 @@ class ScreensTest {
         compose.onNodeWithContentDescription("קו 5א").assertExists()
     }
 
-    @Test fun stopPanelLight() = show("stop-light", dark = false) { Stop(false, arrivals()) }
+    @Test fun stopPanelLight() = show("stop-light", dark = false) { Stop(arrivals()) }
 
     @Test fun stopPanelWithoutLive() {
-        show("stop-offline") { Stop(true, arrivals(LiveState.UNAVAILABLE, false)) }
+        show("stop-offline") { Stop(arrivals(LiveState.UNAVAILABLE, false)) }
         compose.onNodeWithText("אין זמן אמת כרגע. הזמנים לפי לוח הזמנים.").assertIsDisplayed()
         compose.onNodeWithText("לפי לוח זמנים").assertIsDisplayed()
     }
 
-    @Test fun placePanel() = show("place", dark = false) {
-        MapScreen(false, null, MapTarget.AtPlace(Place("אלף 10", "דוגמה", here)), null, null, nearby, null, none, {}, {}, { _, _ -> }, {}, {}, {}, {})
+    @Test fun stopsNearPlace() {
+        var opened: Int? = null
+        show("place", dark = false) { NearPlaceScreen(Place("אלף 10", "דוגמה", here), nearby, none, {}) { opened = it.id } }
+        compose.onNodeWithText("אלף 10").assertIsDisplayed()
+        compose.onNodeWithText(nearby[0].stop.name).performClick()
+        assertEquals(nearby[0].stop.id, opened)
     }
+
+    @Test fun stopWhileLoading() = show("stop-loading") { StopScreen(null, null, none, {}, { _, _ -> }, {}, {}) }
 
     @Test fun line() {
         show("line") { LineScreen(LineState.Found(db.line(10)!!), true, null, none, onBack = {}, onStop = {}, onAbout = {}) }
@@ -380,7 +401,7 @@ class ScreensTest {
                 Column {
                     Box(Modifier.weight(1f)) { LineScreen(LineState.Found(line), true, null, none, onBack = {}, onStop = {}, onAbout = {}) }
                     Box(Modifier.weight(1f)) {
-                        MapScreen(true, null, MapTarget.AtStop(nearby[0].stop.id), StopDetails(nearby[0].stop, nearby[0].lines), null, null, null, none, {}, {}, { _, _ -> }, {}, {}, {}, {})
+                        StopScreen(StopDetails(nearby[0].stop, nearby[0].lines), null, none, {}, { _, _ -> }, {}, {})
                     }
                 }
             }
@@ -436,7 +457,7 @@ class ScreensTest {
         show("stop-bells", dark = false) {
             CompositionLocalProvider(LocalAlerts provides AlertButtons(plan, { a, stop ->
                 plan = AlertPlan(listOf(AlertRide(a.line, a.tripStart, AlertStop(stop, "אלף", 5001, a.time, here))))
-            }, {})) { Stop(false, state.copy(arrivals = listOf(third.copy(tripStart = now.minusSeconds(60))) + state.arrivals)) }
+            }, {})) { Stop(state.copy(arrivals = listOf(third.copy(tripStart = now.minusSeconds(60))) + state.arrivals)) }
         }
         compose.onAllNodesWithContentDescription("התראה לפני קו 5")[0].performClick()
         compose.onAllNodesWithContentDescription("ביטול ההתראה לפני קו 5").assertCountEquals(1)
@@ -444,7 +465,7 @@ class ScreensTest {
     }
 
     @Test fun bellsLargeText() = show("stop-bells-large", font = 2f) {
-        CompositionLocalProvider(LocalAlerts provides AlertButtons(null, { _, _ -> }, {})) { Stop(true, arrivals()) }
+        CompositionLocalProvider(LocalAlerts provides AlertButtons(null, { _, _ -> }, {})) { Stop(arrivals()) }
     }
 
     @Test fun tripAlerts() {

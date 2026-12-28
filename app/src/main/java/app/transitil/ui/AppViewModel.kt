@@ -24,6 +24,7 @@ import app.transitil.data.RideStop
 import app.transitil.data.SavedLine
 import app.transitil.data.SavedPlace
 import app.transitil.data.SavedStop
+import app.transitil.data.SearchText
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 import app.transitil.data.Street
@@ -88,6 +89,8 @@ data class SearchResults(
     val placesStatus: PlacesStatus = PlacesStatus.IDLE,
     /** The house number in the query, when its street was found. */
     val house: String? = null,
+    /** Streets were found on the phone. Decides the order once, so that slower answers do not push rows away under the finger. */
+    val addressesFirst: Boolean = false,
 ) {
     val isEmpty get() = lines.isEmpty() && stops.isEmpty() && places.isEmpty() && placesStatus == PlacesStatus.DONE
 }
@@ -111,10 +114,10 @@ sealed interface RouteState {
 
 fun Stop.asPlace() = Place(name, city, point)
 
-/** What the map should show next. */
-sealed interface MapTarget {
-    data class AtStop(val stopId: Int) : MapTarget
-    data class AtPlace(val place: Place) : MapTarget
+/** The stop that is open, or the place whose stops are listed. */
+sealed interface Shown {
+    data class AtStop(val stopId: Int) : Shown
+    data class AtPlace(val place: Place) : Shown
 }
 
 /** [members] are the platforms when the stop is a station. */
@@ -182,6 +185,12 @@ class AppViewModel(private val services: Services) : ViewModel() {
     fun setQuery(text: String) { query.value = text }
     fun retryPlaces() { retry.value++ }
 
+    @Volatile private var answered: List<Place> = emptyList()
+    private fun Place.fits(query: String): Boolean {
+        val own = SearchText.tokens("$name $area")
+        return SearchText.tokens(query).all { word -> own.any { it.startsWith(word) } }
+    }
+
     val results: StateFlow<SearchResults> = combine(query, retry, timetable) { q, _, state -> q.trim() to state }
         .flatMapLatest { (q, state) ->
             flow {
@@ -193,20 +202,23 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 val near = location.value
                 val db = (state as? TimetableState.Ready)?.db
                 val hasLetters = q.any { it.isLetter() }
-                val found = if (q.length >= 2 && hasLetters) services.streets.search(q, near, 40) else StreetMatches(emptyList(), null)
+                val found = if (hasLetters) services.streets.search(q, near, 40) else StreetMatches(emptyList(), null)
                 val asksService = q.length >= 3 && hasLetters
+                // Places from the answer before this letter stay in view while they still fit.
+                val kept = if (found.house != null) emptyList() else StreetSearch.others(found.streets, answered.filter { it.fits(q) })
                 val local = SearchResults(
                     query = q,
                     lines = db?.searchLines(q, near, 12).orEmpty(),
                     stops = db?.searchStops(q, near, 100).orEmpty(),
-                    places = found.streets.map { it.asPlace(found.house) },
+                    places = found.streets.map { it.asPlace(found.house) } + kept,
+                    addressesFirst = found.streets.isNotEmpty(),
                     house = found.house,
                     placesStatus = if (asksService) PlacesStatus.LOADING else PlacesStatus.DONE,
                 )
                 emit(local)
                 if (!asksService) return@flow
                 // Ask the outside service only once typing pauses.
-                delay(450)
+                delay(300)
                 emit(
                     try {
                         local.copy(places = withService(q, near, found), placesStatus = PlacesStatus.DONE)
@@ -223,7 +235,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private suspend fun withService(query: String, near: GeoPoint?, found: StreetMatches): List<Place> {
         val house = found.house
         if (house == null || found.streets.isEmpty()) {
-            return found.streets.map { it.asPlace(null) } + StreetSearch.others(found.streets, services.places.search(query, near))
+            answered = services.places.search(query, near)
+            return found.streets.map { it.asPlace(null) } + StreetSearch.others(found.streets, answered)
         }
         val exact = coroutineScope {
             found.streets.take(3).map { street ->
@@ -238,16 +251,16 @@ class AppViewModel(private val services: Services) : ViewModel() {
     private fun Street.asPlace(house: String?) =
         if (house == null) Place(name, city, point) else Place("$name $house", "$city$ESTIMATED", point)
 
-    val mapTarget = MutableStateFlow<MapTarget?>(null)
+    val shown = MutableStateFlow<Shown?>(null)
 
-    val stopDetails: StateFlow<StopDetails?> = combine(mapTarget, timetable) { target, state ->
+    val stopDetails: StateFlow<StopDetails?> = combine(shown, timetable) { target, state ->
         val db = (state as? TimetableState.Ready)?.db
-        if (target is MapTarget.AtStop && db != null) db.station(target.stopId)?.let { StopDetails(it, db.linesAt(it.id), db.platforms(it.id)) } else null
+        if (target is Shown.AtStop && db != null) db.station(target.stopId)?.let { StopDetails(it, db.linesAt(it.id), db.platforms(it.id)) } else null
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
-    val stopsNearPlace: StateFlow<List<NearbyStop>?> = combine(mapTarget, timetable) { target, state ->
+    val stopsNearPlace: StateFlow<List<NearbyStop>?> = combine(shown, timetable) { target, state ->
         val db = (state as? TimetableState.Ready)?.db
-        if (target is MapTarget.AtPlace && db != null) db.nearbyWithLines(target.place.point, 6) else null
+        if (target is Shown.AtPlace && db != null) db.nearbyWithLines(target.place.point, 6) else null
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
     private val watcher = ArrivalsWatcher(services.realtime)
@@ -261,8 +274,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
         if (stop == null) flowOf<StopArrivals?>(null) else watcher.watch(db, stop, refreshes, watchRoutes, onlyRoute?.let { db.line(it)?.ref?.key })
     }.flowOn(Dispatchers.IO)
 
-    val stopArrivals: StateFlow<StopArrivals?> = mapTarget
-        .flatMapLatest { if (it is MapTarget.AtStop) arrivalsAt(it.stopId, true) else flowOf<StopArrivals?>(null) }
+    val stopArrivals: StateFlow<StopArrivals?> = shown
+        .flatMapLatest { if (it is Shown.AtStop) arrivalsAt(it.stopId, true) else flowOf<StopArrivals?>(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
 
     /** Arrivals at the three nearest stops. More would come close to the limit of the live source. */
@@ -516,11 +529,6 @@ class AppViewModel(private val services: Services) : ViewModel() {
             else combine(ids.map { arrivalsAt(it, false) }) { list -> list.filterNotNull().associateBy { it.stopId } }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
-
-    val stopsGeoJson: StateFlow<String?> = timetable
-        .mapLatest { (it as? TimetableState.Ready)?.db?.stopsGeoJson() }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     suspend fun line(routeId: Int): Line? = withContext(Dispatchers.IO) {
         (timetable.value as? TimetableState.Ready)?.db?.line(routeId)

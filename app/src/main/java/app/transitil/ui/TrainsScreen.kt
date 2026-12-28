@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -123,7 +124,7 @@ fun StationPicker(title: Int, stations: List<Stop>, me: GeoPoint?, padding: Padd
     val words = SearchText.tokens(text)
     val found = stations.filter { s -> SearchText.tokens(s.name).let { name -> words.all { w -> name.any { it.startsWith(w) } } } }
         .let { list -> if (me == null) list.sortedBy { it.name } else list.sortedBy { it.point.metersTo(me) } }
-    Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+    Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back)) }
             Text(stringResource(title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)

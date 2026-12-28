@@ -96,6 +96,5 @@ class RealTimetableTest {
                 println("REAL   ${t.start.atZone(IsraelZone).toLocalTime()}-${t.end.atZone(IsraelZone).toLocalTime()} x${t.transfers} walk ${t.walkMinutes} " + t.rides.map { it.line.number + ">" + it.line.description } + " also " + also)
             }
         }
-        println("REAL geojson " + timed("geojson") { db.stopsGeoJson() }.length)
     }
 }
