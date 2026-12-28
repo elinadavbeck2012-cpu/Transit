@@ -20,12 +20,13 @@
 
 ## הוצאת גרסה בלי סודות ב-GitHub
 
-זו הדרך שבשימוש היום. בונים וחותמים מחוץ למאגר, עם `TRANSIT_VERSION_CODE` של ריצת ה-GitHub Actions שבדקה את אותו commit, ואז:
+בונים וחותמים מחוץ למאגר, עם `TRANSIT_VERSION_CODE` של ריצת GitHub Actions, ויוצרים את התיאור:
 
 ```
-.github/app-manifest.sh Transit-1.2.1.apk 36 1.2.1 > app.json
-gh release create app-1.2.1 Transit-1.2.1.apk app.json --latest --target <commit>
+.github/app-manifest.sh Transit-1.3.0.apk 37 1.3.0 > app.json
 ```
+
+בעל המאגר פותח **Releases** ← **Draft a new release**, בוחר תג `app-1.3.0`, מצרף את שני הקבצים בשמות האלה בדיוק, ומפרסם כ-**latest**. ל-Claude בענן אין הרשאה ליצור Release.
 
 התג מתחיל ב-`app-`, כי `v*` מפעיל את החתימה ב-GitHub Actions, והיא נכשלת בלי הסודות.
 
