@@ -175,6 +175,8 @@
     <string name="stops_near_destination">תחנות ליד היעד</string>
     <string name="tag_first">מגיע ראשון</string>
     <string name="tag_last_leave">יוצא הכי מאוחר</string>
+    <string name="tag_first_ride">מגיע ראשון בנסיעה</string>
+    <string name="tag_last_leave_ride">יוצא הכי מאוחר בנסיעה</string>
     <string name="tag_last">האחרון ליום הזה</string>
     <string name="last_note">היציאה המאוחרת ביותר עד 4:00 בבוקר, לפי לוח זמנים. כדאי לא לסמוך על הדקה האחרונה.</string>
     <string name="last_left">הנסיעה האחרונה ליום הזה כבר יצאה, בשעה %1$s.</string>

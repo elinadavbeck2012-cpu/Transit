@@ -182,7 +182,11 @@ fun RouteScreen(
                         val tags = buildList {
                             if (request.last && i == 0) add(stringResource(R.string.tag_last))
                             if (trips.size > 1) {
-                                if (i == 0 && !request.last) add(stringResource(if (request.arriveBy) R.string.tag_last_leave else R.string.tag_first))
+                                if (i == 0 && !request.last) add(
+                                    // A walk further down may be faster, and then the first one is only the first of the rides.
+                                    if (trips.drop(1).any { it.rides.isEmpty() }) stringResource(if (request.arriveBy) R.string.tag_last_leave_ride else R.string.tag_first_ride)
+                                    else stringResource(if (request.arriveBy) R.string.tag_last_leave else R.string.tag_first),
+                                )
                                 if (trips.any { it.transfers != fewest } && i == trips.indexOfFirst { it.transfers == fewest }) add(stringResource(R.string.tag_transfers))
                                 if (trips.any { it.walkMinutes != shortestWalk } && i == trips.indexOfFirst { it.walkMinutes == shortestWalk }) add(stringResource(R.string.tag_walk))
                             }

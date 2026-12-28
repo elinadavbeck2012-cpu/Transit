@@ -120,6 +120,27 @@ class RoutePlannerTest {
         assertEquals(listOf(later, quick), arrangeItineraries(all, true, Instant.ofEpochSecond(5 * 60)))
     }
 
+    @Test fun `walking comes first only when it saves 45 minutes`() {
+        // The ride leaves at [trip].start and arrives 34 minutes later. The walk has more walking, so neither replaces the other.
+        fun walk(start: Instant, end: Instant) = Itinerary(listOf(Leg.Walk(start, end, emptyList(), 0)))
+        fun first(walk: Itinerary, arriveBy: Boolean) = arrangeItineraries(listOf(walk, trip), arriveBy, Instant.EPOCH).also { assertEquals(2, it.size) }.first()
+        val at44 = trip.end.minusSeconds(44 * 60)
+        val at45 = trip.end.minusSeconds(45 * 60)
+        assertEquals(trip, first(walk(at44.minusSeconds(1200), at44), false))
+        val early = walk(at45.minusSeconds(1200), at45)
+        assertEquals(early, first(early, false))
+        val leave44 = trip.start.plusSeconds(44 * 60)
+        val leave45 = trip.start.plusSeconds(45 * 60)
+        assertEquals(trip, first(walk(leave44, leave44.plusSeconds(1200)), true))
+        val late = walk(leave45, leave45.plusSeconds(1200))
+        assertEquals(late, first(late, true))
+        assertEquals(listOf(early), arrangeItineraries(listOf(early), false, Instant.EPOCH))
+        // It stays on the list when there are many rides.
+        val many = (0L..7).map { plan(it * 10).single() } + walk(at44.minusSeconds(1200), at44)
+        assertEquals(6, arrangeItineraries(many, false, Instant.EPOCH).size)
+        assertTrue(arrangeItineraries(many, false, Instant.EPOCH).last().rides.isEmpty())
+    }
+
     @Test fun `live times belong to the same trip only`() {
         val ride = trip.rides[0]
         val other = live(0).copy(tripStart = ride.tripStart.plusSeconds(600))

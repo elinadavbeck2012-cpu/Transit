@@ -170,6 +170,7 @@ internal fun decodePolyline(text: String, precision: Int): List<GeoPoint> {
 /**
  * Leaves out trips that already left and trips that are worse than another in every way, then puts the best first:
  * the earliest arrival, or the latest departure when there is a time to arrive by.
+ * Walking all the way comes after the rides, unless it saves at least [WALK_FIRST] over the best of them.
  */
 fun arrangeItineraries(all: List<Itinerary>, arriveBy: Boolean, notBefore: Instant): List<Itinerary> {
     fun Itinerary.cost() = listOf(-start.epochSecond, end.epochSecond, transfers.toLong(), walkMinutes.toLong())
@@ -178,8 +179,14 @@ fun arrangeItineraries(all: List<Itinerary>, arriveBy: Boolean, notBefore: Insta
         possible.none { b -> b !== a && b.cost() != a.cost() && b.cost().zip(a.cost()).all { (x, y) -> x <= y } }
     }
     val order = if (arriveBy) compareByDescending<Itinerary> { it.start }.thenBy { it.end } else compareBy<Itinerary> { it.end }.thenByDescending { it.start }
-    return useful.sortedWith(order.thenBy { it.transfers }).take(6)
+    val (rides, walks) = useful.sortedWith(order.thenBy { it.transfers }).partition { it.rides.isNotEmpty() }
+    val ride = rides.firstOrNull() ?: return walks.take(6)
+    val walk = walks.firstOrNull() ?: return rides.take(6)
+    val saved = if (arriveBy) Duration.between(ride.start, walk.start) else Duration.between(walk.end, ride.end)
+    return if (saved >= WALK_FIRST) listOf(walk) + rides.take(5) else rides.take(5) + walk
 }
+
+private val WALK_FIRST = Duration.ofMinutes(45)
 
 /** The last ways to go before the end of the day, latest first. Walking has no last departure. */
 fun lastItineraries(all: List<Itinerary>, notBefore: Instant): List<Itinerary> =
