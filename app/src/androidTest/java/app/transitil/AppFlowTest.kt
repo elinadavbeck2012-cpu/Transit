@@ -106,6 +106,9 @@ class AppFlowTest {
         throw AssertionError("cannot type: $text")
     }
 
+    /** On every card of a route. The one marked as first to get there may be further down. */
+    private val anyWay = By.text(Pattern.compile("עולים על קו.*|עלייה: .*|כל הדרך ברגל.*"))
+
     private fun tapHighest(selector: BySelector) {
         repeat(5) {
             find(selector)
@@ -212,9 +215,9 @@ class AppFlowTest {
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         // From here to an address, with the real service. The location was allowed by the first test.
         find(By.text("המיקום שלי"))
-        find(By.textContains("מגיע ראשון"))
+        find(anyWay)
         shot("23-route", 5_000)
-        tap(By.textContains("מגיע ראשון"))
+        tapHighest(anyWay)
         find(By.text(Pattern.compile("לצאת ב-.*|לצאת עכשיו|שעת היציאה עברה.*")))
         shot("24-trip", 10_000)
         tap(By.desc("חזרה"))
@@ -387,7 +390,7 @@ class AppFlowTest {
         // The word is also the name of the tab, which comes after it on the screen.
         tapHighest(By.text("בית"))
         find(By.text("המיקום שלי"))
-        find(By.textContains("מגיע ראשון"))
+        find(anyWay)
         shot("33-route-home")
         tap(By.desc("חזרה"))
 
@@ -495,7 +498,7 @@ class AppFlowTest {
     @Test fun l_alertsForATripFromHome() {
         search("דיזנגוף 50")
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
-        tap(By.textContains("מגיע ראשון"))
+        tapHighest(anyWay)
         find(By.textStartsWith("הגעה ב-"))
         // The fastest way may be to walk, and then there is nothing to alert about.
         assumeFalse("a walk", device.wait(Until.findObject(By.text("הפעלת התראות למסלול")), 10_000) == null)

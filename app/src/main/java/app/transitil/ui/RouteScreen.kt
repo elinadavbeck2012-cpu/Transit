@@ -181,14 +181,18 @@ fun RouteScreen(
                 }
                 val fewest = trips.minOfOrNull { it.transfers }
                 val shortestWalk = trips.minOfOrNull { it.walkMinutes }
+                // For leaving now the order is by the next vehicle, so the first to get there may be further down.
+                val best = if (leavingNow && trips.firstOrNull()?.rides?.isNotEmpty() == true)
+                    trips.indices.filter { trips[it].rides.isNotEmpty() }.minBy { trips[it].arriveAt(trips[it].rides.first().liveIn(arrivals)?.first) }
+                else 0
                 trips.forEachIndexed { i, trip ->
                     item(key = i) {
                         val tags = buildList {
                             if (request.last && i == 0) add(stringResource(R.string.tag_last))
                             if (trips.size > 1) {
-                                if (i == 0 && !request.last) add(
+                                if (i == best && !request.last) add(
                                     // A walk further down may be faster, and then the first one is only the first of the rides.
-                                    if (trips.drop(1).any { it.rides.isEmpty() }) stringResource(if (request.arriveBy) R.string.tag_last_leave_ride else R.string.tag_first_ride)
+                                    if (trips[best].rides.isNotEmpty() && trips.any { it.rides.isEmpty() }) stringResource(if (request.arriveBy) R.string.tag_last_leave_ride else R.string.tag_first_ride)
                                     else stringResource(if (request.arriveBy) R.string.tag_last_leave else R.string.tag_first),
                                 )
                                 if (trips.any { it.transfers != fewest } && i == trips.indexOfFirst { it.transfers == fewest }) add(stringResource(R.string.tag_transfers))

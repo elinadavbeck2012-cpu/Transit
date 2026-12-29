@@ -170,7 +170,7 @@
     <string name="route_note">מתחת לכל קו כתוב מתי הוא מגיע לתחנה, גם אם לא מספיקים אליו ברגל.</string>
     <string name="route_source">מסלולים: Transitous</string>
     <string name="stops_near_destination">תחנות ליד היעד</string>
-    <string name="tag_first">מגיע ראשון</string>
+    <string name="tag_first">מגיע ראשון ליעד</string>
     <string name="tag_last_leave">יוצא הכי מאוחר</string>
     <string name="tag_first_ride">מגיע ראשון בנסיעה</string>
     <string name="tag_last_leave_ride">יוצא הכי מאוחר בנסיעה</string>

@@ -208,7 +208,23 @@ class RoutePlannerTest {
         assertEquals(ride.line.number, leave(late.copy(line = other.copy(routeId = 78)), own).single().rides[0].line.number)
     }
 
-    @Test fun `leaving now puts first whoever really arrives first`() {
+    @Test fun `leaving now puts first the line that comes first, also one that cannot be caught`() {
+        val now = direct().start
+        fun way(minutes: Long, route: Int, to: Int) = direct(minutes, to = to).let { t ->
+            Itinerary(t.legs.map { if (it is Leg.Ride) it.copy(line = it.line.copy(routeId = route, number = "$route", key = "$route"), routes = setOf(route), sameStops = setOf(route)) else it })
+        }
+        // Line 1 is nine minutes away and gets there first. Line 2 is at the stop now, and its next bus is much later.
+        val first = way(9, 1, 555)
+        val second = way(18, 2, 102)
+        fun coming(route: Int, minutes: Long) = now.plusSeconds(minutes * 60).let {
+            Arrival(first.rides[0].line.copy(routeId = route, number = "$route", key = "$route"), it, ArrivalStatus.LATE, it.minusSeconds(1800), 19)
+        }
+        fun order(vararg list: Arrival) = leavingNow(listOf(first, second), mapOf(100 to StopArrivals(100, list.toList(), LiveState.OK, now, now)), now).map { it.rides[0].line.number }
+        assertEquals(listOf("2", "1"), order(coming(2, 0), coming(1, 9)))
+        assertEquals(listOf("1", "2"), order(coming(1, 9), coming(2, 25)))
+    }
+
+    @Test fun `leaving now goes by the live time and not by the plan`() {
         val now = direct().start
         val near = direct()
         val far = direct(2, to = 555)

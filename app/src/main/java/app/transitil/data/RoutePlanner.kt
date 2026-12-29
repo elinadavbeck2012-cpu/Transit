@@ -211,7 +211,8 @@ fun Itinerary.arrivalsFor(ride: Leg.Ride, arrivals: List<Arrival>, now: Instant)
 }
 
 /**
- * For leaving now: every way to go once, on the first vehicle that can be reached, and the earliest to arrive first.
+ * For leaving now: every way to go once, on the first vehicle that can be reached. The way whose line comes to its stop first is first,
+ * also when that vehicle is too near to catch: the user asked for this order.
  * The planner knows only the timetable. It misses a late bus that has not come yet, and orders by times that are no longer true.
  */
 fun leavingNow(trips: List<Itinerary>, arrivals: Map<Int, StopArrivals>, now: Instant): List<Itinerary> {
@@ -219,11 +220,17 @@ fun leavingNow(trips: List<Itinerary>, arrivals: Map<Int, StopArrivals>, now: In
     fun Itinerary.arrival() = arriveAt(at()?.let { rides.first().arrivalIn(it.arrivals) })
     val (soon, later) = trips.filter { it.rides.isNotEmpty() }.partition { it.isSoon(now) }
     val rides = soon.map { trip -> trip.at()?.let { trip.onNextVehicle(it.arrivals, it.now) } ?: trip }
-        .sortedBy { it.arrival() }
+        .sortedWith(compareBy({ it.nearest(arrivals, now) }, { it.arrival() }))
         // The later times of the same lines are on the card of the first.
         .distinctBy { trip -> trip.rides.singleOrNull()?.let { it.from.id to it.to.id } ?: trip }
     val walks = trips.filter { it.rides.isEmpty() }
     return if (trips.firstOrNull()?.rides?.isEmpty() == true) walks + rides + later else rides + later + walks
+}
+
+/** When the first vehicle that fits comes to the first stop. It is the first one on the card. */
+private fun Itinerary.nearest(arrivals: Map<Int, StopArrivals>, now: Instant): Instant {
+    val at = arrivals[rides.first().from.id] ?: return rides.first().start
+    return arrivalsFor(rides.first(), at.arrivals, at.now).minOfOrNull { it.first().time } ?: rides.first().start
 }
 
 /** The same direct ride on the first vehicle the user can reach, live or planned. Its times are those of the timetable for it. */
