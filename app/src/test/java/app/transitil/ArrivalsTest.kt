@@ -139,10 +139,20 @@ class ArrivalsTest {
         val again = keepDue(gone, LiveSnapshot(seen.plusSeconds(60), emptyList()))
         assertTrue(shown(90, again)!!.isDue)
         assertNull(shown(91, again))
-        assertTrue(keepDue(again, LiveSnapshot(seen.plusSeconds(120), emptyList())).vehicles.isEmpty())
+        assertTrue(keepDue(again, LiveSnapshot(seen.plusSeconds(1860), emptyList())).vehicles.isEmpty())
         // Listed again with a later time, it is an ordinary arrival.
         val back = keepDue(gone, LiveSnapshot(seen.plusSeconds(60), listOf(vehicle.copy(expected = at("2027-01-04T08:09")))))
         assertEquals(listOf(null), back.vehicles.map { it.lastSeen })
+    }
+
+    @Test fun `a bus that came early and left does not come back at its planned time`() {
+        // Planned for 08:04, it came at 08:01.
+        val seen = at("2027-01-04T08:00:50")
+        var live = LiveSnapshot(seen, listOf(bus(at("2027-01-04T08:01"))))
+        repeat(4) { live = keepDue(live, LiveSnapshot(live.checkedAt.plusSeconds(30), emptyList())) }
+        val now = seen.plusSeconds(120)
+        assertEquals("without it, the trip would be there", at("2027-01-04T08:04"), mergeArrivals(db.upcoming(101, now), null, now).first().time)
+        assertEquals(at("2027-01-04T09:05"), mergeArrivals(db.upcoming(101, now), live, now).first().time)
     }
 
     @Test fun `a very late vehicle still finds its trip, and a changed route id does too`() {

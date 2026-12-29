@@ -299,7 +299,7 @@ class AppViewModel(private val services: Services) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
 
-    /** Trains are not followed, because the live source has no times for them. */
+    /** Trains are not followed. The live source does not say where they are. */
     fun followLine(direction: LineDirection, board: Int?): Flow<LineLive> =
         if (direction.stops.any { it.stop.mode == Mode.RAIL }) flowOf(LineLive.Off)
         else LineWatcher(services.realtime).follow(direction, board, location, refreshes).flowOn(Dispatchers.IO)

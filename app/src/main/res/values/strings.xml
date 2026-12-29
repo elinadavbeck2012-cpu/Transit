@@ -204,7 +204,9 @@
     <string name="line_live_nearest">זמן אמת של האוטובוס הקרוב אליך, נבדק לפני %1$d שנ׳. תחנות בלי סמל זמן אמת הן הערכה</string>
     <string name="line_live_next">זמן אמת של האוטובוס הבא לאזור שלך, נבדק לפני %1$d שנ׳. תחנות בלי סמל זמן אמת הן הערכה</string>
     <string name="until_there">עד ההגעה ליעד</string>
-    <string name="times_live">שעות היציאה וההגעה לפי זמן אמת</string>
+    <string name="times_live">שעת היציאה לפי זמן אמת, ושעת ההגעה היא הערכה</string>
+    <string name="times_live_start">שעת היציאה לפי זמן אמת, ושעת ההגעה לפי לוח זמנים</string>
+    <string name="ride_times_live">שעת העלייה לפי זמן אמת. השעות אחריה הן הערכה</string>
     <string name="times_planned">שעות היציאה וההגעה לפי לוח זמנים</string>
     <string name="or_lines">או %1$s</string>
     <string name="walk_to">הליכה אל %1$s</string>
@@ -222,7 +224,7 @@
     <string name="open_line">מיקום הקו, תחנות ולוח זמנים</string>
     <string name="may_miss">האיחור עלול לגרום לפספס את ההחלפה הבאה.</string>
     <string name="arrive_at">הגעה ב-%1$s, לפי לוח זמנים</string>
-    <string name="arrive_at_live">הגעה ב-%1$s, לפי זמן אמת</string>
+    <string name="arrive_at_live">הגעה בערך ב-%1$s, לפי זמן אמת</string>
     <string name="about_source_places">כתובות ומסלולים: Transitous</string>
     <string name="about_source_map">מפה: OpenFreeMap ו-OpenMapTiles</string>
     <string name="about_source_streets">רשימת הרחובות: Overture Maps, לפי © OpenStreetMap contributors (ODbL)</string>

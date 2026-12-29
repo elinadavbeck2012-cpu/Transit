@@ -42,23 +42,25 @@ val LIVE_MAX_AGE: Duration = Duration.ofSeconds(90)
 internal const val LATE_MINUTES = 3
 /** How long after its minute began a live vehicle is still shown as coming now. */
 private val DUE: Duration = Duration.ofMinutes(3)
+private val REMEMBERED: Duration = Duration.ofMinutes(30)
 
 /**
  * The source gives whole minutes, and drops a vehicle as soon as its minute begins, although it may still be on the way to the stop.
- * Such a vehicle stays until what is known about it is too old. One that disappears while still far away is not kept.
+ * Such a vehicle stays until what is known about it is too old. After that it is only remembered, so that a trip that ran early
+ * does not come back at its planned time. One that disappears while still far away is not kept.
  */
 fun keepDue(before: LiveSnapshot?, fresh: LiveSnapshot): LiveSnapshot {
     val listed = fresh.vehicles.mapTo(HashSet()) { it.journey }
     val due = before?.vehicles.orEmpty().filter { it.journey !in listed && it.expected <= fresh.checkedAt.plusSeconds(30) }
         .map { if (it.lastSeen == null) it.copy(lastSeen = before!!.checkedAt) else it }
-        .filter { Duration.between(it.lastSeen, fresh.checkedAt) <= LIVE_MAX_AGE }
+        .filter { Duration.between(it.lastSeen, fresh.checkedAt) <= REMEMBERED }
     return fresh.copy(vehicles = fresh.vehicles + due)
 }
 
 /**
  * Joins the timetable with what the live source says.
  * A trip is live only if its vehicle has already left: before that the source merely repeats a plan.
- * A vehicle that disappears from the source is not taken to have arrived; its trip returns to the timetable time.
+ * A vehicle that disappears from the source while still far away is not taken to have arrived; its trip returns to the timetable time.
  */
 fun mergeArrivals(
     scheduled: List<Departure>, live: LiveSnapshot?, now: Instant,
@@ -68,7 +70,6 @@ fun mergeArrivals(
     val left = scheduled.toMutableList()
     val out = mutableListOf<Arrival>()
     for (vehicle in fresh?.vehicles.orEmpty()) {
-        if (vehicle.lastSeen != null && Duration.between(vehicle.lastSeen, now) > LIVE_MAX_AGE) continue
         fun sameStart(d: Departure) = Duration.between(d.tripStart, vehicle.tripStart).abs() < Duration.ofMinutes(1)
         // The same trip may call twice on a loop; the closest call is the one meant.
         fun closest(list: List<Departure>) = list.minByOrNull { Duration.between(it.time, vehicle.expected).abs() }
@@ -79,6 +80,7 @@ fun mergeArrivals(
         if (!hasLeft && match != null) continue
         if (match != null) left.remove(match)
         if (match?.canBoard == false) continue
+        if (vehicle.lastSeen != null && Duration.between(vehicle.lastSeen, now) > LIVE_MAX_AGE) continue
         val delay = match?.let { Math.floorDiv(Duration.between(it.time, vehicle.expected).seconds + 30, 60).toInt() }
         out += Arrival(
             line = match?.line ?: vehicle.line,

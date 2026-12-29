@@ -499,7 +499,7 @@ class AppFlowTest {
         search("דיזנגוף 50")
         tap(By.textStartsWith("דיזנגוף 50").clazz("android.widget.TextView"))
         tapHighest(anyWay)
-        find(By.textStartsWith("הגעה ב-"))
+        find(By.text(Pattern.compile("הגעה (בערך )?ב-.*")))
         // The fastest way may be to walk, and then there is nothing to alert about.
         assumeFalse("a walk", device.wait(Until.findObject(By.text("הפעלת התראות למסלול")), 10_000) == null)
         tap(By.text("הפעלת התראות למסלול"))

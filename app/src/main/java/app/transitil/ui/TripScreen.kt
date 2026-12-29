@@ -38,6 +38,7 @@ import app.transitil.data.LineRef
 import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalsFor
 import app.transitil.data.arriveAt
+import app.transitil.data.lateBy
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
 import app.transitil.data.missesTransferAfter
@@ -67,7 +68,7 @@ fun TripScreen(
                     else -> stringResource(R.string.leave_time, whenText(leave, today))
                 }, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 Text(
-                    stringResource(if (live != null) R.string.arrive_at_live else R.string.arrive_at, whenText(trip.arriveAt(live), today)) + " · " + durationText(trip.minutesWith(live)),
+                    stringResource(if (live != null && trip.transfers == 0) R.string.arrive_at_live else R.string.arrive_at, whenText(trip.arriveAt(live), today)) + " · " + durationText(trip.minutesWith(live)),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -108,6 +109,7 @@ private fun Walk(leg: Leg.Walk, to: String) = Column(Modifier.padding(horizontal
 private fun Ride(trip: Itinerary, ride: Leg.Ride, arrivals: Map<Int, StopArrivals>, onLine: (LineRef, Int?) -> Unit, onRefresh: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val live = ride.liveIn(arrivals)
+    val late = ride.lateBy(live?.first)
     val at = arrivals[ride.from.id]
     val lines = at?.let { trip.arrivalsFor(ride, it.arrivals, it.now) }.orEmpty()
     val side = Modifier.padding(horizontal = 16.dp)
@@ -121,7 +123,7 @@ private fun Ride(trip: Itinerary, ride: Leg.Ride, arrivals: Map<Int, StopArrival
                 }
             }
             if (lines.isEmpty() && ride.also.isNotEmpty()) Text(stringResource(R.string.also_lines, ride.also.joinToString(", ") { isolate(it.number) }), side, style = MaterialTheme.typography.bodyMedium)
-            TimeRow(stringResource(R.string.get_on, ride.from.name), ride.from.code, ride.start, side)
+            TimeRow(stringResource(R.string.get_on, ride.from.name), ride.from.code, ride.start.plus(late), side)
             if (lines.isNotEmpty()) {
                 if (lines.size > 1) Text(stringResource(R.string.fitting_lines), side, style = MaterialTheme.typography.titleSmall)
                 lines.forEach { line -> key(line.first().line.key, line.first().line.description) { LineArrivals(line, at!!.now, at.stopId) { onLine(it.line, ride.from.id) } } }
@@ -136,9 +138,9 @@ private fun Ride(trip: Itinerary, ride: Leg.Ride, arrivals: Map<Int, StopArrival
                 side, style = MaterialTheme.typography.titleSmall,
             )
             if (count > 1) TextButton({ open = !open }, side) { Text(stringResource(if (open) R.string.hide_stops else R.string.show_stops)) }
-            if (open) ride.stops.drop(1).dropLast(1).forEach { TimeRow(it.name, it.code, it.time, side) }
-            TimeRow(stringResource(R.string.get_off, ride.to.name), ride.to.code, ride.end, side)
-            Text(stringResource(R.string.by_timetable), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (open) ride.stops.drop(1).dropLast(1).forEach { TimeRow(it.name, it.code, it.time.plus(late), side) }
+            TimeRow(stringResource(R.string.get_off, ride.to.name), ride.to.code, ride.end.plus(late), side)
+            Text(stringResource(if (live != null) R.string.ride_times_live else R.string.by_timetable), side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ onLine(ride.line, ride.from.id) }, side) { Text(stringResource(R.string.open_line)) }
         }
     }

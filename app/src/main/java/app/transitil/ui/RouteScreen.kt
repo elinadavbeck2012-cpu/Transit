@@ -54,6 +54,7 @@ import app.transitil.data.arriveAt
 import app.transitil.data.leaveAt
 import app.transitil.data.leavingNow
 import app.transitil.data.minutesWith
+import app.transitil.data.missesTransferAfter
 import app.transitil.data.nextMorning
 import app.transitil.data.restDay
 import java.time.Duration
@@ -291,7 +292,13 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     style = MaterialTheme.typography.titleSmall,
                 )
                 if (lines.isEmpty() && live != null) NextArrival(live, clock)
-                Text(stringResource(if (live != null) R.string.times_live else R.string.times_planned), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (trip.missesTransferAfter(first, live)) Text(stringResource(R.string.may_miss), style = MaterialTheme.typography.titleSmall)
+                val source = when {
+                    live == null -> R.string.times_planned
+                    trip.transfers == 0 -> R.string.times_live
+                    else -> R.string.times_live_start
+                }
+                Text(stringResource(source), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

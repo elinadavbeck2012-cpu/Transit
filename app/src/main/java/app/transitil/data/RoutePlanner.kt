@@ -273,8 +273,11 @@ fun Itinerary.missesTransferAfter(ride: Leg.Ride, live: Arrival?): Boolean {
 /** The whole way in minutes, counted from [leaveAt] so that it fits the times shown next to it. */
 fun Itinerary.minutesWith(live: Arrival?): Int = Duration.between(leaveAt(live), arriveAt(live)).toMinutes().toInt()
 
+/** How much later than planned a ride runs, by its live time at the stop where it begins. Its later stops are an estimate by this. */
+fun Leg.Ride.lateBy(live: Arrival?): Duration = if (live != null && live.isLive) Duration.between(start, live.time) else Duration.ZERO
+
 private fun Itinerary.shift(live: Arrival?): Duration =
-    if (live != null && live.isLive && rides.isNotEmpty()) Duration.between(rides.first().start, live.time) else Duration.ZERO
+    rides.firstOrNull()?.lateBy(live) ?: Duration.ZERO
 
 /** When to leave for the first ride, by its live time when there is one. */
 fun Itinerary.leaveAt(live: Arrival?): Instant = start.plus(shift(live))
