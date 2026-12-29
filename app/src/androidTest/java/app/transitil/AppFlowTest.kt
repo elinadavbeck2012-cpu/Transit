@@ -248,6 +248,8 @@ class AppFlowTest {
         tap(By.desc("החלפה בין מוצא ליעד"))
         find(By.textContains("האחרון ליום הזה"))
         repeat(4) { device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20) }
+        // A tap on a list that still rolls only stops it.
+        Thread.sleep(2_000)
         tap(By.text("תחנות ליד היעד"))
         find(By.text("תחנות ליד המקום"))
         shot("08-stops-near-address", 3_000)
