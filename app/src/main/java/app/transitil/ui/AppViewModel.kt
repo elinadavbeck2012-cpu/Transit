@@ -15,7 +15,10 @@ import app.transitil.data.GeoPoint
 import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.Line
+import app.transitil.data.LineDirection
+import app.transitil.data.LineLive
 import app.transitil.data.LineRef
+import app.transitil.data.LineWatcher
 import app.transitil.data.Mode
 import app.transitil.data.Place
 import app.transitil.data.PlaceIcon
@@ -296,6 +299,11 @@ class AppViewModel(private val services: Services) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), emptyMap())
 
+    /** Trains are not followed, because the live source has no times for them. */
+    fun followLine(direction: LineDirection, board: Int?): Flow<LineLive> =
+        if (direction.stops.any { it.stop.mode == Mode.RAIL }) flowOf(LineLive.Off)
+        else LineWatcher(services.realtime).follow(direction, board, location, refreshes).flowOn(Dispatchers.IO)
+
     /** The stop where the user boards the line that is open. */
     private val lineStop = MutableStateFlow<Pair<Int, Int>?>(null)
     fun setLineStop(id: Int?, routeId: Int) { lineStop.value = id?.let { it to routeId } }
@@ -382,7 +390,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 else if (leg.line.mode == Mode.RAIL || leg.to.id == null) leg.copy(isLast = line != null && db.isLast(from, line, leg.start))
                 else leg.copy(isLast = line != null && db.isLast(from, line, leg.start), also = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(300), leg.start.plusSeconds(1200))
                     .filter { it.number != leg.line.number }.distinctBy { it.number to it.agency }.take(3),
-                    routes = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(3600), leg.start.plusSeconds(3 * 3600)).mapTo(hashSetOf(leg.line.routeId)) { it.routeId })
+                    routes = db.linesBetween(leg.from.id!!, leg.to.id!!, leg.start.minusSeconds(3600), leg.start.plusSeconds(3 * 3600)).mapTo(hashSetOf(leg.line.routeId)) { it.routeId },
+                    sameStops = leg.stops.mapNotNull { it.id }.takeIf { it.size == leg.stops.size }?.let(db::routesThrough).orEmpty())
             })
         }
     }

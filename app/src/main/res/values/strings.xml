@@ -167,7 +167,7 @@
     <string name="route_unavailable">תכנון המסלול לא זמין כרגע. זמני הגעה לתחנות ולוחות זמנים עדיין עובדים.</string>
     <string name="route_none">לא נמצא מסלול בתחבורה ציבורית בשעות האלה. אפשר לנסות שעה או יום אחרים.</string>
     <string name="route_gap">אין נסיעה מוקדמת יותר. האפשרות הראשונה יוצאת: %1$s.</string>
-    <string name="route_note">המסלולים לפי לוח זמנים. ליד קו שכבר בדרך מופיע זמן אמת.</string>
+    <string name="route_note">מתחת לכל קו כתוב מתי הוא מגיע לתחנה, גם אם לא מספיקים אליו ברגל.</string>
     <string name="route_source">מסלולים: Transitous</string>
     <string name="stops_near_destination">תחנות ליד היעד</string>
     <string name="tag_first">מגיע ראשון</string>
@@ -194,6 +194,18 @@
     <string name="walk_only">כל הדרך ברגל</string>
     <string name="hours_minutes">%1$d שע׳ ו-%2$d דק׳</string>
     <string name="board_at">עלייה: %1$s, %2$s</string>
+    <string name="board_line_at">עולים על קו %1$s: %2$s, %3$s</string>
+    <string name="arriving_now">זמן אמת · אמור להגיע ממש עכשיו</string>
+    <string name="about_time">בערך %1$s</string>
+    <string name="line_live_checking">בודק איפה האוטובוס הקרוב. בינתיים הזמנים לפי לוח זמנים</string>
+    <string name="line_live_location">כדי למצוא את האוטובוס הקרוב אליך צריך מיקום. בינתיים הזמנים לפי לוח זמנים</string>
+    <string name="line_live_none">אין כרגע אוטובוס של הקו בדרך לאזור הזה. הזמנים לפי לוח זמנים</string>
+    <string name="line_live_unavailable">אין כרגע זמן אמת. הזמנים לפי לוח זמנים</string>
+    <string name="line_live_nearest">זמן אמת של האוטובוס הקרוב אליך, נבדק לפני %1$d שנ׳. תחנות בלי סמל זמן אמת הן הערכה</string>
+    <string name="line_live_next">זמן אמת של האוטובוס הבא לאזור שלך, נבדק לפני %1$d שנ׳. תחנות בלי סמל זמן אמת הן הערכה</string>
+    <string name="until_there">עד ההגעה ליעד</string>
+    <string name="times_live">שעות היציאה וההגעה לפי זמן אמת</string>
+    <string name="times_planned">שעות היציאה וההגעה לפי לוח זמנים</string>
     <string name="or_lines">או %1$s</string>
     <string name="walk_to">הליכה אל %1$s</string>
     <string name="walk_length">%1$d דק׳, %2$s</string>
@@ -210,6 +222,7 @@
     <string name="open_line">מיקום הקו, תחנות ולוח זמנים</string>
     <string name="may_miss">האיחור עלול לגרום לפספס את ההחלפה הבאה.</string>
     <string name="arrive_at">הגעה ב-%1$s, לפי לוח זמנים</string>
+    <string name="arrive_at_live">הגעה ב-%1$s, לפי זמן אמת</string>
     <string name="about_source_places">כתובות ומסלולים: Transitous</string>
     <string name="about_source_map">מפה: OpenFreeMap ו-OpenMapTiles</string>
     <string name="about_source_streets">רשימת הרחובות: Overture Maps, לפי © OpenStreetMap contributors (ODbL)</string>

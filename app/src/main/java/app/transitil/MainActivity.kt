@@ -412,7 +412,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 LaunchedEffect(chosen) { vm.setLineStop(chosen, id) }
                 LineScreen(
                     state, dark, me, padding,
-                    Boarding(setOfNotNull(chosen), arrivals?.takeIf { it.stopId == chosen }), vm::lineTimes,
+                    Boarding(setOfNotNull(chosen), arrivals?.takeIf { it.stopId == chosen }), vm::lineTimes, live = vm::followLine,
                     onBack = { nav.popBackStack() }, onStop = ::openStop,
                     onAbout = { nav.navigate(ABOUT) }, onRefresh = vm::refreshArrivals,
                 )

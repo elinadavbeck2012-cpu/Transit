@@ -33,11 +33,27 @@ data class Arrival(
     val isLast: Boolean = false,
 ) {
     val isLive get() = status != ArrivalStatus.SCHEDULED
+    /** No longer listed by the live source, because it should be at the stop. */
+    val isDue get() = isLive && vehicle?.lastSeen != null
 }
 
 /** After this long without a new answer a live time is no longer shown as live. */
 val LIVE_MAX_AGE: Duration = Duration.ofSeconds(90)
-private const val LATE_MINUTES = 3
+internal const val LATE_MINUTES = 3
+/** How long after its minute began a live vehicle is still shown as coming now. */
+private val DUE: Duration = Duration.ofMinutes(3)
+
+/**
+ * The source gives whole minutes, and drops a vehicle as soon as its minute begins, although it may still be on the way to the stop.
+ * Such a vehicle stays until what is known about it is too old. One that disappears while still far away is not kept.
+ */
+fun keepDue(before: LiveSnapshot?, fresh: LiveSnapshot): LiveSnapshot {
+    val listed = fresh.vehicles.mapTo(HashSet()) { it.journey }
+    val due = before?.vehicles.orEmpty().filter { it.journey !in listed && it.expected <= fresh.checkedAt.plusSeconds(30) }
+        .map { if (it.lastSeen == null) it.copy(lastSeen = before!!.checkedAt) else it }
+        .filter { Duration.between(it.lastSeen, fresh.checkedAt) <= LIVE_MAX_AGE }
+    return fresh.copy(vehicles = fresh.vehicles + due)
+}
 
 /**
  * Joins the timetable with what the live source says.
@@ -52,6 +68,7 @@ fun mergeArrivals(
     val left = scheduled.toMutableList()
     val out = mutableListOf<Arrival>()
     for (vehicle in fresh?.vehicles.orEmpty()) {
+        if (vehicle.lastSeen != null && Duration.between(vehicle.lastSeen, now) > LIVE_MAX_AGE) continue
         fun sameStart(d: Departure) = Duration.between(d.tripStart, vehicle.tripStart).abs() < Duration.ofMinutes(1)
         // The same trip may call twice on a loop; the closest call is the one meant.
         fun closest(list: List<Departure>) = list.minByOrNull { Duration.between(it.time, vehicle.expected).abs() }
@@ -77,7 +94,8 @@ fun mergeArrivals(
         )
     }
     left.filter { it.canBoard }.mapTo(out) { Arrival(it.line, it.time, ArrivalStatus.SCHEDULED, it.tripStart, platform = it.platform, shapeId = it.shapeId, isLast = it.isLast) }
-    return out.filter { it.time >= now.minusSeconds(30) }.sortedBy { it.time }
+    // A live one that is still listed, or was a moment ago, is about to come even when its minute has passed.
+    return out.filter { it.time >= now.minus(if (it.isLive) DUE else Duration.ofSeconds(30)) }.sortedBy { it.time }
 }
 
 /** One list for each line and direction, by its next arrival. */

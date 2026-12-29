@@ -252,6 +252,21 @@ class TimetableDb private constructor(private val db: SQLiteDatabase) {
         return departures(boardAt, from, until).filter { it.canBoard && it.line.routeId in direct }.map { it.line }.distinctBy { it.routeId }
     }
 
+    /** Routes that call at exactly these stops, one after the other, on every trip that makes this ride. */
+    fun routesThrough(stops: List<Int>): Set<Int> {
+        val ways = db.list(
+            "select p.route, p.stops from stop_pattern a join stop_pattern b on b.pattern = a.pattern join pattern p on p.id = a.pattern where a.stop = ? and b.stop = ?",
+            stops.first(), stops.last(),
+        ) { c ->
+            val calls = decodePatternStops(c.getBlob(1))
+            val board = calls.indexOfFirst { it.stopId == stops.first() && it.canBoard }
+            val rest = if (board < 0) emptyList() else calls.drop(board)
+            val alight = rest.drop(1).indexOfFirst { it.stopId == stops.last() && it.canAlight } + 1
+            if (alight < 1) null else c.getInt(0) to (rest.take(alight + 1).map { it.stopId } == stops)
+        }.filterNotNull()
+        return ways.groupBy({ it.first }, { it.second }).filterValues { same -> same.all { it } }.keys
+    }
+
     fun path(shapeId: Int): List<GeoPoint> = db.list("select points from shape where id = ?", shapeId) { decodeShape(it.getBlob(0)) }.firstOrNull().orEmpty()
 
     /** Every direction of the line that [routeId] belongs to; the busiest pattern stands for each. */

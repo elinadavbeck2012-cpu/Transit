@@ -37,6 +37,7 @@ import app.transitil.data.Leg
 import app.transitil.data.LineRef
 import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalsFor
+import app.transitil.data.arriveAt
 import app.transitil.data.leaveAt
 import app.transitil.data.minutesWith
 import app.transitil.data.missesTransferAfter
@@ -66,7 +67,7 @@ fun TripScreen(
                     else -> stringResource(R.string.leave_time, whenText(leave, today))
                 }, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 Text(
-                    stringResource(R.string.arrive_at, whenText(trip.end, today)) + " · " + durationText(trip.minutesWith(live)),
+                    stringResource(if (live != null) R.string.arrive_at_live else R.string.arrive_at, whenText(trip.arriveAt(live), today)) + " · " + durationText(trip.minutesWith(live)),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

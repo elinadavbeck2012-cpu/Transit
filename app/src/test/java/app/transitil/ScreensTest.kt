@@ -260,6 +260,18 @@ class ScreensTest {
         compose.onNodeWithText("אמצע", substring = true).assertIsDisplayed()
     }
 
+    /** The first stop is behind the bus, the next one was checked, and what follows is an estimate. */
+    @Test fun lineFollowsTheNearestBus() {
+        val line = db.line(10)!!
+        val vehicle = LiveVehicle("j", "1", line.ref!!.copy(routeId = 10), now.minusSeconds(300), now)
+        val times = mapOf(1 to app.transitil.data.StopTime(now.plusSeconds(70), true, ArrivalStatus.ON_TIME), 2 to app.transitil.data.StopTime(now.plusSeconds(400), false, ArrivalStatus.ON_TIME))
+        val bus = app.transitil.data.LineLive.Bus(vehicle, times, now.minusSeconds(10), now)
+        show("line-live") { LineScreen(LineState.Found(line), true, null, none, live = { _, _ -> kotlinx.coroutines.flow.flowOf(bus) }, onBack = {}, onStop = {}, onAbout = {}) }
+        compose.onNodeWithText("1 דק׳", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("בזמן", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("בערך 6 דק׳", useUnmergedTree = true).assertIsDisplayed()
+    }
+
     @Test fun lineFromStop() {
         show("line-from-stop", dark = false) {
             LineScreen(
@@ -294,7 +306,7 @@ class ScreensTest {
         show("route", dark = false) { Route(RouteState.Found(listOf(trip(), walk), now), arrivals = ride(ArrivalStatus.LATE, 4), open = { opened = it }) }
         compose.onNodeWithText("מגיע ראשון", substring = true).assertIsDisplayed()
         compose.onNodeWithText("המיקום שלי").assertIsDisplayed()
-        compose.onNodeWithText("זמן אמת · מתעכב, איחור של 4 דק׳", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("זמן אמת · מתעכב, איחור של 4 דק׳", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("כל הדרך ברגל", substring = true).assertIsDisplayed()
         compose.onNodeWithText("מגיע ראשון", substring = true).performClick()
         assertEquals(trip(), opened)
@@ -509,17 +521,25 @@ class ScreensTest {
         assertEquals(RouteRequest(place), request)
     }
 
-    /** The nearest vehicle is shown although the walk is longer, and only three after it. */
-    @Test fun routeShowsTheNearestArrival() {
+    /** All lines side by side, the nearest first although the walk is longer, and the times of the first one that can be caught. */
+    @Test fun routeShowsTheNearestOfEveryLine() {
         val first = trip().rides.first()
-        val list = listOf(1L to ArrivalStatus.LATE, 12L to ArrivalStatus.ON_TIME, 25L to ArrivalStatus.LATE, 40L to ArrivalStatus.SCHEDULED, 55L to ArrivalStatus.SCHEDULED)
-            .map { (minutes, status) -> Arrival(first.line, now.plusSeconds(minutes * 60), status, now.plusSeconds(minutes * 60 - 1200), if (status == ArrivalStatus.LATE) 4 else 0) }
-        show("route-nearest") { Route(RouteState.Found(listOf(trip()), now), arrivals = mapOf(100 to StopArrivals(100, list, LiveState.OK, now, now))) }
-        compose.onNodeWithText("1 דק׳").assertExists()
-        listOf("12 דק׳, זמן אמת · בזמן", "25 דק׳, זמן אמת · מתעכב, איחור של 4 דק׳", "40 דק׳, לפי לוח זמנים")
-            .forEach { compose.onNodeWithContentDescription(it).assertExists() }
-        compose.onNodeWithContentDescription("55 דק׳", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("הליכה לתחנה", substring = true).assertExists()
+        fun line(id: Int, number: String) = first.line.copy(routeId = id, number = number, key = number)
+        val direct = Itinerary(listOf(trip().legs[0], first.copy(routes = setOf(first.line.routeId, 771, 772), sameStops = setOf(771, 772)), trip().legs.last()))
+        fun arrival(line: app.transitil.data.LineRef, minutes: Long, status: ArrivalStatus, delay: Int) =
+            now.plusSeconds(minutes * 60).let { Arrival(line, it, status, it.minusSeconds(1200), delay) }
+        val list = listOf(
+            arrival(line(771, "13א"), 1, ArrivalStatus.LATE, 15), arrival(line(772, "14א"), 4, ArrivalStatus.LATE, 9),
+            arrival(first.line, 7, ArrivalStatus.ON_TIME, -3), arrival(first.line, 33, ArrivalStatus.SCHEDULED, 0),
+        )
+        var opened: Itinerary? = null
+        show("route-nearest") { Route(RouteState.Found(listOf(direct), now), arrivals = mapOf(100 to StopArrivals(100, list, LiveState.OK, now, now)), open = { opened = it }) }
+        val left = listOf("13א", "14א", "5").map { compose.onNodeWithContentDescription("קו $it", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x }
+        assertEquals("nearest first, from the right", left.sortedDescending(), left)
+        listOf("1 דק׳", "4 דק׳", "7 דק׳").forEach { compose.onNodeWithText(it, useUnmergedTree = true).assertExists() }
+        compose.onNodeWithText("33 דק׳", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("עולים על קו", substring = true).performClick()
+        assertEquals("14א", opened!!.rides.single().line.number)
     }
 
     /** Two lines that fit, one of them with later times. */

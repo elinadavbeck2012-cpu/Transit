@@ -23,6 +23,8 @@ data class LiveVehicle(
     /** When the trip was planned to leave its first stop. Together with the route it identifies the trip in the timetable. */
     val tripStart: Instant,
     val expected: Instant,
+    /** When the source last listed it. Null while it still does. See [keepDue]. */
+    val lastSeen: Instant? = null,
 )
 
 data class LiveSnapshot(val checkedAt: Instant, val vehicles: List<LiveVehicle>)

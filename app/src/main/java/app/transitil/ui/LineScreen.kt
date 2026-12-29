@@ -47,15 +47,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.transitil.R
 import app.transitil.data.GeoPoint
 import app.transitil.data.IsraelZone
 import app.transitil.data.Line
 import app.transitil.data.LineDirection
+import app.transitil.data.LineLive
 import app.transitil.data.Stop
 import app.transitil.data.StopArrivals
 import app.transitil.data.stopNear
+import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.time.LocalDate
 
 sealed interface LineState {
@@ -78,6 +84,8 @@ fun LineScreen(
     times: suspend (LocalDate, Int, Set<Int>) -> List<Instant> = { _, _, _ -> emptyList() },
     today: LocalDate = LocalDate.now(IsraelZone),
     onBack: () -> Unit, onStop: (Stop) -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit = {},
+    /** Follows a bus: the next one to the given stop of the line, or the nearest one when that is null. */
+    live: (LineDirection, Int?) -> Flow<LineLive> = { _, _ -> emptyFlow() },
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -105,11 +113,13 @@ fun LineScreen(
                 val points = direction.stops.map { it.stop.point }
                 val board = direction.stops.indexOfFirst { it.stop.id in boarding.stopIds || it.stop.parent in boarding.stopIds }
                 val coming = boarding.arrivals?.let { a -> a.arrivals.filter { it.isLive && it.line.routeId in direction.routeIds }.mapNotNull { v -> a.positions[v.vehicle?.journey] } }.orEmpty()
+                val bus by remember(direction.routeId, board) { live(direction, board.takeIf { it >= 0 }) }.collectAsStateWithLifecycle(LineLive.Off)
+                val followed = bus as? LineLive.Bus
                 Box(Modifier.fillMaxWidth().weight(.6f)) {
                     TransitMap(
                         dark, stringResource(R.string.map_label),
                         CameraTarget(direction.path.ifEmpty { points }, 14.0, "line-${direction.routeId}"),
-                        Modifier.fillMaxSize(), path = direction.path, pathStops = points, me = me, vehicles = coming,
+                        Modifier.fillMaxSize(), path = direction.path, pathStops = points, me = me, vehicles = coming.ifEmpty { listOfNotNull(followed?.position) },
                     )
                     MapCredit(onAbout, Modifier.align(Alignment.BottomEnd))
                 }
@@ -118,6 +128,9 @@ fun LineScreen(
                 LaunchedEffect(direction.routeId, board, tab, boarding.arrivals == null) {
                     if (tab == 0) list.scrollToItem(if (board > 2) board else 0)
                 }
+                // Without a stop of the user's, start at the next stop of the bus. Only once, so the list does not run away from the finger.
+                val upcoming = followed?.times?.keys?.minOrNull()
+                LaunchedEffect(direction.routeId, tab, upcoming == null) { if (tab == 0 && board < 0 && upcoming != null) list.scrollToItem(upcoming) }
                 val from = direction.stops.getOrNull(board) ?: direction.stops.first()
                 if (board >= 0) boarding.arrivals?.let { NextOnLine(it, direction, board, onRefresh) }
                 Tabs(listOf(R.string.tab_stops, R.string.tab_timetable), tab, Modifier.padding(top = 4.dp)) { tab = it }
@@ -125,19 +138,32 @@ fun LineScreen(
                     item {
                         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                             Text(stringResource(R.string.line_stops, direction.stops.size), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.line_times_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(liveNote(bus), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (direction.path.isEmpty()) Text(stringResource(R.string.line_no_path), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     itemsIndexed(direction.stops) { i, item ->
                         val minutes = item.minutesFromStart - if (board >= 0) from.minutesFromStart else 0
-                        StopOnLine(item.stop, minutes.takeIf { it >= 0 && (board < 0 || i > board) }, if (board < 0) null else i - board,
-                            i == 0, i == direction.stops.lastIndex) { onStop(item.stop) }
+                        StopOnLine(i, item.stop, minutes.takeIf { it >= 0 && (board < 0 || i > board) }, if (board < 0) null else i - board,
+                            i == 0, i == direction.stops.lastIndex, followed) { onStop(item.stop) }
                     }
                 } else Timetable(Modifier.weight(1f), from.stop, direction, today, dayOffset, { dayOffset = it }, times)
             }
         }
     }
+}
+
+@Composable
+private fun liveNote(live: LineLive): String = when (live) {
+    LineLive.Off -> stringResource(R.string.line_times_note)
+    LineLive.Checking -> stringResource(R.string.line_live_checking)
+    LineLive.NeedsLocation -> stringResource(R.string.line_live_location)
+    LineLive.NoBus -> stringResource(R.string.line_live_none)
+    LineLive.Unavailable -> stringResource(R.string.line_live_unavailable)
+    is LineLive.Bus -> stringResource(
+        if (live.nearest) R.string.line_live_nearest else R.string.line_live_next,
+        Duration.between(live.checkedAt, live.now).seconds.coerceAtLeast(0).toInt(),
+    )
 }
 
 @Composable
@@ -194,7 +220,7 @@ private fun Timetable(
 
 /** [ahead] counts stops from where the user boards, and is null when that is unknown. */
 @Composable
-private fun StopOnLine(stop: Stop, minutes: Int?, ahead: Int?, first: Boolean, last: Boolean, onClick: () -> Unit) {
+private fun StopOnLine(index: Int, stop: Stop, minutes: Int?, ahead: Int?, first: Boolean, last: Boolean, bus: LineLive.Bus?, onClick: () -> Unit) {
     val color = MaterialTheme.colorScheme.primary
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
@@ -221,7 +247,10 @@ private fun StopOnLine(stop: Stop, minutes: Int?, ahead: Int?, first: Boolean, l
             }
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (minutes != null) Text(stringResource(R.string.line_minutes, minutes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val time = bus?.times?.get(index)
+        if (bus != null) {
+            if (time != null) StopTimeText(time, bus.now)
+        } else if (minutes != null) Text(stringResource(R.string.line_minutes, minutes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         StopStar(stop)
     }
 }

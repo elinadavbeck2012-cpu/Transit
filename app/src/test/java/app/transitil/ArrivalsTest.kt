@@ -16,6 +16,7 @@ import app.transitil.data.RealtimeSource
 import app.transitil.data.RequestBudget
 import app.transitil.data.SlipDetector
 import app.transitil.data.StopArrivals
+import app.transitil.data.keepDue
 import app.transitil.data.mergeArrivals
 import app.transitil.data.parseLive
 import app.transitil.data.parsePosition
@@ -125,6 +126,23 @@ class ArrivalsTest {
         assertTrue(merge(checked.plusSeconds(90), vehicle, checked = checked).first().isLive)
         val stale = merge(checked.plusSeconds(91), vehicle, checked = checked).first()
         assertEquals(ArrivalStatus.SCHEDULED to at("2027-01-04T08:04"), stale.status to stale.time)
+    }
+
+    @Test fun `a bus that should be here now stays until its last check is too old`() {
+        val seen = at("2027-01-04T08:06:50")
+        val vehicle = bus(at("2027-01-04T08:07"))
+        val before = LiveSnapshot(seen, listOf(vehicle, bus(at("2027-01-04T08:30"), journey = "far")))
+        val gone = keepDue(before, LiveSnapshot(seen.plusSeconds(30), emptyList()))
+        assertEquals("one that was far away is not kept", listOf("j"), gone.vehicles.map { it.journey })
+        fun shown(after: Long, live: LiveSnapshot) = mergeArrivals(db.upcoming(101, seen), live, seen.plusSeconds(after)).firstOrNull { it.isLive }
+        assertTrue(shown(30, gone)!!.isDue)
+        val again = keepDue(gone, LiveSnapshot(seen.plusSeconds(60), emptyList()))
+        assertTrue(shown(90, again)!!.isDue)
+        assertNull(shown(91, again))
+        assertTrue(keepDue(again, LiveSnapshot(seen.plusSeconds(120), emptyList())).vehicles.isEmpty())
+        // Listed again with a later time, it is an ordinary arrival.
+        val back = keepDue(gone, LiveSnapshot(seen.plusSeconds(60), listOf(vehicle.copy(expected = at("2027-01-04T08:09")))))
+        assertEquals(listOf(null), back.vehicles.map { it.lastSeen })
     }
 
     @Test fun `a very late vehicle still finds its trip, and a changed route id does too`() {

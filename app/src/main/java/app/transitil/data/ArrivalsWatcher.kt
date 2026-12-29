@@ -56,9 +56,9 @@ class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () 
             if (clock() >= nextCheck) {
                 try {
                     val fresh = source.arrivals(stop.code ?: throw IOException("no stop number"))
-                    snapshot = fresh
+                    snapshot = keepDue(snapshot, fresh)
                     slipping = slips.update(fresh)
-                    offRoute.keepOnly(fresh.vehicles.mapTo(HashSet()) { it.journey })
+                    offRoute.keepOnly(snapshot.vehicles.mapTo(HashSet()) { it.journey })
                     state = LiveState.OK
                 } catch (e: CancellationException) {
                     throw e
@@ -69,7 +69,7 @@ class ArrivalsWatcher(private val source: RealtimeSource, private val clock: () 
                 show()
                 if (watchRoutes && state == LiveState.OK) {
                     val next = mergeArrivals(scheduled, snapshot, clock())
-                        .filter { it.isLive && it.line.mode != Mode.RAIL && (onlyLine == null || it.line.key == onlyLine) }.take(3)
+                        .filter { it.isLive && !it.isDue && it.line.mode != Mode.RAIL && (onlyLine == null || it.line.key == onlyLine) }.take(3)
                     checkRoutes(db, next, stop.code!!, offRoute).forEach { (journey, at) -> positions[journey] = at to clock() }
                     show()
                 }

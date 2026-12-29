@@ -43,6 +43,7 @@ import app.transitil.data.IsraelZone
 import app.transitil.data.LIVE_MAX_AGE
 import app.transitil.data.LiveState
 import app.transitil.data.StopArrivals
+import app.transitil.data.StopTime
 import app.transitil.data.byLine
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -70,6 +71,7 @@ private fun ArrivalStatus.colors(dark: Boolean): Pair<Color, Color> = when (this
 @Composable
 private fun statusText(arrival: Arrival): String {
     val delay = arrival.delayMinutes
+    if (arrival.isDue) return stringResource(R.string.arriving_now)
     return when (arrival.status) {
         ArrivalStatus.SCHEDULED -> stringResource(R.string.by_timetable)
         ArrivalStatus.OFF_ROUTE -> stringResource(R.string.live_off_route)
@@ -95,16 +97,31 @@ private fun waitText(time: Instant, now: Instant): String {
 }
 
 @Composable
-fun TimePill(arrival: Arrival, now: Instant, modifier: Modifier = Modifier) {
+fun TimePill(arrival: Arrival, now: Instant, modifier: Modifier = Modifier) = TimePill(arrival.time, arrival.status, now, modifier)
+
+@Composable
+private fun TimePill(time: Instant, status: ArrivalStatus, now: Instant, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.let { it.red + it.green + it.blue < 1.5f }
-    val (back, front) = arrival.status.colors(dark)
+    val (back, front) = status.colors(dark)
     Row(
         modifier.widthIn(min = 64.dp).background(back, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
         Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        if (arrival.isLive) Icon(painterResource(R.drawable.ic_live), null, Modifier.size(12.dp), tint = front)
-        Text(waitText(arrival.time, now), color = front, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        if (status != ArrivalStatus.SCHEDULED) Icon(painterResource(R.drawable.ic_live), null, Modifier.size(12.dp), tint = front)
+        Text(waitText(time, now), color = front, style = MaterialTheme.typography.titleMedium, maxLines = 1)
     }
+}
+
+/** When a followed bus gets to a stop. Only times that the live source gave look like live ones. */
+@Composable
+fun StopTimeText(stop: StopTime, now: Instant) {
+    if (stop.checked) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        TimePill(stop.time, stop.status, now)
+        Text(shortStatus(stop.status), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else Text(
+        stringResource(R.string.about_time, waitText(stop.time, now)),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -164,13 +181,35 @@ private fun LaterTimes(later: List<Arrival>, now: Instant, modifier: Modifier = 
                 Text(time, color = front, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             Text(
-                stringResource(when (arrival.status) {
-                    ArrivalStatus.SCHEDULED -> R.string.short_planned
-                    ArrivalStatus.OFF_ROUTE -> R.string.short_off_route
-                    ArrivalStatus.LATE -> R.string.short_late
-                    ArrivalStatus.ON_TIME -> R.string.short_on_time
-                }),
+                shortStatus(arrival.status),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun shortStatus(status: ArrivalStatus) = stringResource(when (status) {
+    ArrivalStatus.SCHEDULED -> R.string.short_planned
+    ArrivalStatus.OFF_ROUTE -> R.string.short_off_route
+    ArrivalStatus.LATE -> R.string.short_late
+    ArrivalStatus.ON_TIME -> R.string.short_on_time
+})
+
+/** The lines side by side, the nearest first, each with its next arrival below. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NearestOfLines(lines: List<Arrival>, now: Instant) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    lines.forEach { arrival ->
+        val spoken = statusText(arrival)
+        Column(Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            LineBadge(arrival.line.number, arrival.line.mode, Modifier.widthIn(min = 64.dp))
+            TimePill(arrival, now)
+            Text(
+                shortStatus(arrival.status), Modifier.clearAndSetSemantics {},
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

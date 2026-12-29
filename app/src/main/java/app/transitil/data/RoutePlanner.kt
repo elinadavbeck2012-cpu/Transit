@@ -38,6 +38,8 @@ sealed interface Leg {
         val also: List<LineRef> = emptyList(),
         /** Every route that makes this ride within the hours around it, this one included. Its arrivals are worth showing. */
         val routes: Set<Int> = emptySet(),
+        /** Those of [routes] that call at the very same stops, so that one can stand for the other. */
+        val sameStops: Set<Int> = emptySet(),
         /** Nothing later to take instead, according to the timetable. */
         val isLast: Boolean = false,
     ) : Leg {
@@ -82,7 +84,9 @@ class TransitousRoutePlanner(private val http: OkHttpClient, private val endpoin
             .addQueryParameter("numItineraries", "6").addQueryParameter("language", "he")
             // The default of 15 minutes finds nothing for places far from a stop.
             .addQueryParameter("maxPreTransitTime", "1800").addQueryParameter("maxPostTransitTime", "1800")
-            .addQueryParameter("maxDirectTime", maxWalk.toString()).build()
+            .addQueryParameter("maxDirectTime", maxWalk.toString())
+            // Metres a second. The default is slow, and calls buses unreachable that people do catch.
+            .addQueryParameter("pedestrianSpeed", "1.35").build()
         val response = http.newCall(Request.Builder().url(url).build()).await()
         return withContext(Dispatchers.IO) {
             response.use {
@@ -201,16 +205,48 @@ private fun Itinerary.isSoon(now: Instant) = start <= now.plusSeconds(3600)
  */
 fun Itinerary.arrivalsFor(ride: Leg.Ride, arrivals: List<Arrival>, now: Instant): List<List<Arrival>> {
     val there = legs.getOrNull(legs.indexOf(ride) - 1)?.end ?: ride.start
-    val from = if (ride == rides.first() && isSoon(now)) now else maxOf(now, there)
+    val from = if (ride == rides.first() && isSoon(now)) Instant.MIN else maxOf(now, there)
     val own = ride.arrivalIn(arrivals)
     return byLine(arrivals.filter { it === own || it.line.routeId in ride.routes && it.time >= from }).take(4)
 }
 
-/** The nearest arrivals of the first line itself, empty when the trip is not soon. */
-fun Itinerary.firstLineArrivals(arrivals: List<Arrival>, now: Instant): List<Arrival> {
-    val ride = rides.firstOrNull()?.takeIf { isSoon(now) } ?: return emptyList()
+/**
+ * For leaving now: every way to go once, on the first vehicle that can be reached, and the earliest to arrive first.
+ * The planner knows only the timetable. It misses a late bus that has not come yet, and orders by times that are no longer true.
+ */
+fun leavingNow(trips: List<Itinerary>, arrivals: Map<Int, StopArrivals>, now: Instant): List<Itinerary> {
+    fun Itinerary.at() = arrivals[rides.firstOrNull()?.from?.id]
+    fun Itinerary.arrival() = arriveAt(at()?.let { rides.first().arrivalIn(it.arrivals) })
+    val (soon, later) = trips.filter { it.rides.isNotEmpty() }.partition { it.isSoon(now) }
+    val rides = soon.map { trip -> trip.at()?.let { trip.onNextVehicle(it.arrivals, it.now) } ?: trip }
+        .sortedBy { it.arrival() }
+        // The later times of the same lines are on the card of the first.
+        .distinctBy { trip -> trip.rides.singleOrNull()?.let { it.from.id to it.to.id } ?: trip }
+    val walks = trips.filter { it.rides.isEmpty() }
+    return if (trips.firstOrNull()?.rides?.isEmpty() == true) walks + rides + later else rides + later + walks
+}
+
+/** The same direct ride on the first vehicle the user can reach, live or planned. Its times are those of the timetable for it. */
+private fun Itinerary.onNextVehicle(arrivals: List<Arrival>, now: Instant): Itinerary {
+    val ride = rides.singleOrNull() ?: return this
+    val walk = Duration.between(start, ride.start)
     val own = ride.arrivalIn(arrivals)
-    return arrivals.filter { it === own || it.line.routeId == ride.line.routeId }
+    // Walks are given in whole minutes, rounded up.
+    val reach = now.plus(walk).minusSeconds(60)
+    val next = arrivals.filter { it === own || it.line.routeId in ride.sameStops && (!it.isLive || it.delayMinutes != null) }
+        .filter { it.time >= reach }.minByOrNull { it.time } ?: return this
+    if (next === own) return this
+    val planned = next.time.minusSeconds(60L * (next.delayMinutes ?: 0))
+    val shift = Duration.between(ride.start, planned)
+    return Itinerary(legs.map { leg ->
+        when (leg) {
+            is Leg.Walk -> leg.copy(start = leg.start.plus(shift), end = leg.end.plus(shift))
+            is Leg.Ride -> leg.copy(
+                start = planned, end = leg.end.plus(shift), line = next.line, tripStart = next.tripStart, isLast = next.isLast,
+                stops = leg.stops.map { it.copy(time = it.time.plus(shift)) },
+            )
+        }
+    })
 }
 
 /** The arrival of this very trip among those at the stop where the ride begins. */
@@ -228,11 +264,13 @@ fun Itinerary.missesTransferAfter(ride: Leg.Ride, live: Arrival?): Boolean {
 }
 
 /** The whole way in minutes, counted from [leaveAt] so that it fits the times shown next to it. */
-fun Itinerary.minutesWith(live: Arrival?): Int = Duration.between(leaveAt(live), end).toMinutes().toInt()
+fun Itinerary.minutesWith(live: Arrival?): Int = Duration.between(leaveAt(live), arriveAt(live)).toMinutes().toInt()
 
-/** When to leave for the first ride: earlier than planned if its vehicle is early, never later. */
-fun Itinerary.leaveAt(live: Arrival?): Instant {
-    val first = rides.firstOrNull() ?: return start
-    val early = if (live != null && live.isLive) Duration.between(first.start, live.time) else Duration.ZERO
-    return if (early.isNegative) start.plus(early) else start
-}
+private fun Itinerary.shift(live: Arrival?): Duration =
+    if (live != null && live.isLive && rides.isNotEmpty()) Duration.between(rides.first().start, live.time) else Duration.ZERO
+
+/** When to leave for the first ride, by its live time when there is one. */
+fun Itinerary.leaveAt(live: Arrival?): Instant = start.plus(shift(live))
+
+/** When the user gets there. After a transfer the next vehicle decides, so only a direct ride moves with its live time. */
+fun Itinerary.arriveAt(live: Arrival?): Instant = if (rides.size == 1) end.plus(shift(live)) else end

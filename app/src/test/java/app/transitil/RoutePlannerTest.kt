@@ -1,5 +1,10 @@
 package app.transitil
 
+import java.time.Duration
+import app.transitil.data.LiveState
+import app.transitil.data.StopArrivals
+import app.transitil.data.leavingNow
+import app.transitil.data.arriveAt
 import app.transitil.data.Arrival
 import app.transitil.data.ArrivalStatus
 import app.transitil.data.GeoPoint
@@ -157,12 +162,67 @@ class RoutePlannerTest {
         assertFalse(trip.missesTransferAfter(trip.rides[1], live(30)))
     }
 
-    @Test fun `an early bus means leaving earlier, a late one does not mean leaving later`() {
+    @Test fun `the way moves with the live time of its first bus`() {
         assertEquals(trip.start.minusSeconds(120), trip.leaveAt(live(-2)))
-        assertEquals(trip.start, trip.leaveAt(live(5)))
+        assertEquals(trip.start.plusSeconds(300), trip.leaveAt(live(5)))
+        assertEquals(trip.start, trip.leaveAt(live(5, ArrivalStatus.SCHEDULED)))
         assertEquals(trip.start, trip.leaveAt(null))
         assertEquals(trip.minutes + 2, trip.minutesWith(live(-2)))
-        assertEquals(trip.minutes, trip.minutesWith(live(5)))
+        assertEquals(trip.minutes - 5, trip.minutesWith(live(5)))
+        // There is a transfer, so the second bus decides when the user arrives.
+        assertEquals(trip.end, trip.arriveAt(live(5)))
+        assertEquals(direct().end.plusSeconds(300), direct().arriveAt(live(5)))
+    }
+
+    /** Only the first ride of the sample, with a walk of [walk] minutes to it. */
+    private fun direct(minutes: Long = 0, walk: Long = 3, to: Int = 102): Itinerary {
+        val ride = trip.rides[0]
+        val shift = Duration.ofMinutes(minutes)
+        val start = ride.start.plus(shift)
+        return Itinerary(listOf(
+            Leg.Walk(start.minusSeconds(walk * 60), start, emptyList(), 200),
+            ride.copy(start = start, end = ride.end.plus(shift), tripStart = ride.tripStart.plus(shift), sameStops = setOf(10, 77),
+                stops = ride.stops.map { it.copy(time = it.time.plus(shift)) }.let { it.dropLast(1) + it.last().copy(id = to) }),
+        ))
+    }
+
+    @Test fun `leaving now takes the first bus that can be reached, also a late one of another line`() {
+        val ride = direct().rides[0]
+        val now = direct().start.minusSeconds(120)
+        val other = ride.line.copy(routeId = 77, number = "77")
+        fun arrival(line: app.transitil.data.LineRef, minutes: Long, delay: Int, status: ArrivalStatus = ArrivalStatus.LATE): Arrival {
+            val time = now.plusSeconds(minutes * 60)
+            return Arrival(line, time, status, time.minusSeconds(delay * 60L + 600), delay)
+        }
+        val own = Arrival(ride.line, ride.start.plusSeconds(240), ArrivalStatus.LATE, ride.tripStart, 4)
+        fun leave(vararg list: Arrival) = leavingNow(listOf(direct(), direct(8)), mapOf(100 to StopArrivals(100, list.toList(), LiveState.OK, now, now)), now)
+        // One minute away is too near for three minutes of walking; four minutes away is not.
+        val late = arrival(other, 4, 12)
+        val best = leave(arrival(other, 1, 9), late, own).single()
+        assertEquals("77", best.rides[0].line.number)
+        assertEquals(late, best.rides[0].arrivalIn(listOf(late)))
+        assertEquals(late.time, best.rides[0].start.plusSeconds(12 * 60))
+        assertEquals(now.plusSeconds(60), best.leaveAt(late))
+        assertEquals(late.time.plus(Duration.between(ride.start, ride.end)).plus(Duration.between(ride.end, direct().end)), best.arriveAt(late))
+        // A line that goes another way cannot stand for this one.
+        assertEquals(ride.line.number, leave(late.copy(line = other.copy(routeId = 78)), own).single().rides[0].line.number)
+    }
+
+    @Test fun `leaving now puts first whoever really arrives first`() {
+        val now = direct().start
+        val near = direct()
+        val far = direct(2, to = 555)
+        fun arrivals(delay: Int) = mapOf(100 to StopArrivals(100, listOf(Arrival(near.rides[0].line, near.rides[0].start.plusSeconds(delay * 60L), ArrivalStatus.LATE, near.rides[0].tripStart, delay)), LiveState.OK, now, now))
+        fun order(delay: Int) = leavingNow(listOf(near, far).map { t -> Itinerary(t.legs.map { if (it is Leg.Ride) it.copy(sameStops = emptySet()) else it }) }, arrivals(delay), now).map { it.rides[0].to.id }
+        assertEquals(listOf(102, 555), order(1))
+        assertEquals(listOf(555, 102), order(9))
+    }
+
+    @Test fun `routes that call at the same stops`() {
+        val db = miniDb()
+        assertTrue(10 in db.routesThrough(listOf(100, 101, 102)))
+        assertTrue("a stop is missing", 10 !in db.routesThrough(listOf(100, 102)))
+        assertTrue("the other direction", 10 !in db.routesThrough(listOf(102, 101, 100)))
     }
 
     @Test fun `other lines for the same ride come from the timetable`() {

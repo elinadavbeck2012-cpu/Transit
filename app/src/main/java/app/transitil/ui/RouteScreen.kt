@@ -49,8 +49,10 @@ import app.transitil.data.Itinerary
 import app.transitil.data.Leg
 import app.transitil.data.StopArrivals
 import app.transitil.data.arrivalIn
-import app.transitil.data.firstLineArrivals
+import app.transitil.data.arrivalsFor
+import app.transitil.data.arriveAt
 import app.transitil.data.leaveAt
+import app.transitil.data.leavingNow
 import app.transitil.data.minutesWith
 import app.transitil.data.nextMorning
 import app.transitil.data.restDay
@@ -168,7 +170,8 @@ fun RouteScreen(
             RouteState.Loading -> item { MessageCard(stringResource(R.string.route_loading)) }
             RouteState.Unavailable -> item { MessageCard(stringResource(R.string.route_unavailable), stringResource(R.string.retry), onAction = onRetry) }
             is RouteState.Found -> {
-                val trips = state.trips
+                val leavingNow = request.time == null && !request.trains
+                val trips = if (leavingNow) leavingNow(state.trips, arrivals, now) else state.trips
                 if (trips.isEmpty()) item {
                     MessageCard(state.lastLeft?.let { stringResource(R.string.last_left, whenText(it, today)) } ?: stringResource(R.string.route_none))
                 }
@@ -179,7 +182,7 @@ fun RouteScreen(
                 val fewest = trips.minOfOrNull { it.transfers }
                 val shortestWalk = trips.minOfOrNull { it.walkMinutes }
                 trips.forEachIndexed { i, trip ->
-                    item(key = "$i-${trip.start}") {
+                    item(key = i) {
                         val tags = buildList {
                             if (request.last && i == 0) add(stringResource(R.string.tag_last))
                             if (trips.size > 1) {
@@ -192,7 +195,7 @@ fun RouteScreen(
                                 if (trips.any { it.walkMinutes != shortestWalk } && i == trips.indexOfFirst { it.walkMinutes == shortestWalk }) add(stringResource(R.string.tag_walk))
                             }
                         }
-                        TripCard(trip, tags, arrivals, today) { onTrip(trip) }
+                        TripCard(trip, tags, arrivals, now, leavingNow) { onTrip(trip) }
                     }
                 }
                 item {
@@ -220,9 +223,14 @@ private fun End(label: Int, name: String, area: String, onClick: () -> Unit) = C
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, StopArrivals>, today: LocalDate, onClick: () -> Unit) {
+private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, StopArrivals>, now: Instant, leavingNow: Boolean, onClick: () -> Unit) {
     val first = trip.rides.firstOrNull()
-    val live = first?.liveIn(arrivals)
+    val live = first?.liveIn(arrivals)?.first
+    val at = arrivals[first?.from?.id]
+    val clock = at?.now ?: now
+    val today = now.atZone(IsraelZone).toLocalDate()
+    // The same as on the screen of the trip, so that the two never disagree.
+    val lines = if (first == null || at == null || trip.start > clock.plusSeconds(3600)) emptyList() else trip.arrivalsFor(first, at.arrivals, clock).map { it.first() }
     Section(null) {
         Column(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(16.dp),
@@ -231,14 +239,19 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    whenText(trip.leaveAt(live?.first), today) + " – " + trip.end.clock(),
+                    whenText(trip.leaveAt(live), today) + " – " + trip.arriveAt(live).clock(),
                     Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 )
-                Text(durationText(trip.minutesWith(live?.first)), style = MaterialTheme.typography.titleMedium)
+                val untilThere = Duration.between(clock, trip.arriveAt(live)).toMinutes().toInt()
+                if (leavingNow && untilThere in 0..180) Column(horizontalAlignment = Alignment.End) {
+                    Text(durationText(untilThere), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.until_there), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else Text(durationText(trip.minutesWith(live)), style = MaterialTheme.typography.titleMedium)
             }
             if (first == null) Text(stringResource(R.string.walk_only), style = MaterialTheme.typography.bodyLarge)
             else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                if (lines.isNotEmpty()) NearestOfLines(lines, clock)
+                if (lines.isEmpty() || trip.transfers > 0) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     trip.rides.forEachIndexed { i, ride ->
                         if (i > 0) Text("›")
                         LineBadge(ride.line.number, ride.line.mode)
@@ -258,7 +271,12 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(stringResource(R.string.board_at, first.from.name, first.start.clock()), style = MaterialTheme.typography.bodyMedium)
+                val boardAt = (live?.time ?: first.start).clock()
+                Text(
+                    if (first.line.number.isEmpty()) stringResource(R.string.board_at, first.from.name, boardAt)
+                    else stringResource(R.string.board_line_at, isolate(first.line.number), first.from.name, boardAt),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 // The next vehicle is shown even when it cannot be reached, so the walk to it must be in view.
                 (trip.legs.first() as? Leg.Walk)?.let { Duration.between(it.start, it.end).toMinutes().toInt() }?.takeIf { it > 0 }?.let {
                     Text(stringResource(R.string.walk_to_stop, it), style = MaterialTheme.typography.bodyMedium)
@@ -268,11 +286,8 @@ private fun TripCard(trip: Itinerary, tags: List<String>, arrivals: Map<Int, Sto
                     if (last.line.number.isEmpty()) stringResource(R.string.last_train_today) else stringResource(R.string.last_line_today, isolate(last.line.number)),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                val at = arrivals[first.from.id]
-                val next = at?.let { trip.firstLineArrivals(it.arrivals, it.now) }.orEmpty()
-                if (next.isNotEmpty()) NextArrival(next.first(), at!!.now, next.drop(1))
-                else if (live != null) NextArrival(live.first, live.second)
-                else Text(stringResource(R.string.by_timetable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (lines.isEmpty() && live != null) NextArrival(live, clock)
+                Text(stringResource(if (live != null) R.string.times_live else R.string.times_planned), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
