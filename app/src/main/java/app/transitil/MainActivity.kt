@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
@@ -84,6 +85,7 @@ import app.transitil.ui.TripScreen
 import app.transitil.ui.asPlace
 import app.transitil.ui.draft
 import app.transitil.ui.isFor
+import app.transitil.ui.openPayment
 import app.transitil.ui.label
 import java.time.Instant
 import kotlinx.coroutines.launch
@@ -196,6 +198,8 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
     val alert by vm.alert.collectAsStateWithLifecycle()
     val alertSettings by vm.alertSettings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val phone = LocalContext.current
+    val paymentFailed = stringResource(R.string.payment_failed)
     val alertsBlocked = stringResource(R.string.alerts_blocked)
     val settingsText = stringResource(R.string.open_settings)
     val alertSet = stringResource(R.string.alert_set)
@@ -239,6 +243,10 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 ).forEach { (r, label, icon) ->
                     NavigationBarItem(route == r, { nav.openTab(r) }, { Icon(painterResource(icon), null) }, label = { Text(stringResource(label)) })
                 }
+                NavigationBarItem(
+                    false, { if (!openPayment(phone)) scope.launch { snackbar.showSnackbar(paymentFailed) } },
+                    { Icon(painterResource(R.drawable.ic_ticket), null) }, label = { Text(stringResource(R.string.nav_payment)) },
+                )
                 NavigationBarItem(false, ::openTrains, { Icon(painterResource(R.drawable.ic_train), null) }, label = { Text(stringResource(R.string.trains)) })
             }
         },

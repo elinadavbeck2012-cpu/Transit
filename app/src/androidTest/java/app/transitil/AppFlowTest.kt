@@ -12,6 +12,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -328,6 +329,9 @@ class AppFlowTest {
     }
 
     @Test fun h_trainsAreOnTheirOwn() {
+        // From the right: home, favourites, payment, trains.
+        val bar = listOf("בית", "מועדפים", "תשלום", "רכבות").map { name -> find(By.text(name)); device.findObjects(By.text(name)).maxBy { it.visibleBounds.top }.visibleCenter.x }
+        assertEquals(bar.sortedDescending(), bar)
         tap(By.text("רכבות"))
         find(By.text("חיפוש רכבות"))
         assertTrue("the bar is still there", device.wait(Until.gone(By.text("מועדפים")), wait))

@@ -18,6 +18,11 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
+    <!-- Paying for a ride happens there. -->
+    <queries>
+        <package android:name="com.tranzmate" />
+    </queries>
+
     <application
         android:name=".TransitApp"
         android:allowBackup="false"

@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Transit</string>
     <string name="nav_home">בית</string>
+    <string name="nav_payment">תשלום</string>
+    <string name="payment_failed">לא הצלחתי לפתוח את Moovit</string>
     <string name="trains">רכבות</string>
     <string name="trains_exit">יציאה</string>
     <string name="trains_search">חיפוש רכבות</string>
