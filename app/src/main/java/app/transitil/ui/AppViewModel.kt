@@ -87,6 +87,9 @@ sealed interface NearbyState {
 /** Added to the city of a house that is not on the map. */
 const val ESTIMATED = " · מיקום משוער, באמצע הרחוב"
 
+/** As many as fit on the screen without "more". */
+private const val WITH_STREET = 8
+
 enum class PlacesStatus { IDLE, LOADING, DONE, UNAVAILABLE }
 
 data class SearchResults(
@@ -238,23 +241,37 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 if (!asksService) return@flow
                 // Ask the outside service only once typing pauses.
                 delay(300)
-                emit(
-                    try {
-                        local.copy(places = withService(q, near, found), placesStatus = PlacesStatus.DONE)
-                    } catch (e: IOException) {
-                        local.copy(placesStatus = PlacesStatus.UNAVAILABLE)
-                    },
-                )
+                val whole = try {
+                    local.copy(places = withService(q, near, found), placesStatus = PlacesStatus.DONE)
+                } catch (e: IOException) {
+                    return@flow emit(local.copy(placesStatus = PlacesStatus.UNAVAILABLE))
+                }
+                emit(whole)
+                if (whole.places.take(WITH_STREET).none { it.noStreet }) return@flow
+                // Streets of places take a request each, so only for an answer that stays on screen.
+                delay(400)
+                val places = withStreets(whole.places)
+                answered = answered.map { old -> places.firstOrNull { it.name == old.name && it.point == old.point } ?: old }
+                emit(whole.copy(places = places))
             }
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), SearchResults())
 
+    /** A place whose street cannot be found out keeps only its city. */
+    private suspend fun withStreets(places: List<Place>): List<Place> = coroutineScope {
+        places.mapIndexed { i, place ->
+            async { if (i < WITH_STREET) try { services.places.withStreet(place) } catch (e: IOException) { place } else place }
+        }.awaitAll()
+    }
+
     /** The streets on the phone, with what only the service knows: house numbers, and places that are not streets. */
     private suspend fun withService(query: String, near: GeoPoint?, found: StreetMatches): List<Place> {
         val house = found.house
         if (house == null || found.streets.isEmpty()) {
-            answered = services.places.search(query, near)
+            // Streets found for the last answer stay, so that they do not blink with every letter.
+            val before = answered.filter { !it.noStreet }
+            answered = services.places.search(query, near).map { new -> before.firstOrNull { new.noStreet && it.name == new.name && it.point == new.point } ?: new }
             return found.streets.map { it.asPlace(null) } + StreetSearch.others(found.streets, answered)
         }
         val exact = coroutineScope {
@@ -344,7 +361,7 @@ class AppViewModel(private val services: Services) : ViewModel() {
 
     /** Saved places have their own button, and a point on the map has no name to recognise it by. */
     private fun remember(to: Place) {
-        if (to.area.isEmpty() || places.value.any { it.asPlace() == to }) return
+        if (to.area.isEmpty() || places.value.any { it.asPlace().run { name == to.name && point == to.point } }) return
         viewModelScope.launch(Dispatchers.IO) {
             services.favorites.add(RecentPlace(to.name, to.area, to.point.lat, to.point.lon, System.currentTimeMillis()))
             services.favorites.trimRecent()

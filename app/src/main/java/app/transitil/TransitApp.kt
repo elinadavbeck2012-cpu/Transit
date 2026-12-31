@@ -63,7 +63,9 @@ open class TransitApp : Application() {
             }.build()
         return object : Services {
             override val timetable = TimetableStore(this@TransitApp, http, "$REPOSITORY/releases/download/timetable".toHttpUrl())
-            override val places = TransitousPlaceSearch(http, "https://api.transitous.org/api/v1/geocode".toHttpUrl())
+            override val places = TransitousPlaceSearch(
+                http, "https://api.transitous.org/api/v1/geocode".toHttpUrl(), "https://api.transitous.org/api/v1/reverse-geocode".toHttpUrl(),
+            )
             override val streets = StreetSearch { assets.open("streets.bin") }
             override val routes = TransitousRoutePlanner(
                 http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build(), "https://api.transitous.org/api/v5/plan".toHttpUrl(),

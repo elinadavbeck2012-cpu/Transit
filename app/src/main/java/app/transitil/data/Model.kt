@@ -87,4 +87,5 @@ fun LineDirection.stopNear(vehicle: GeoPoint, board: Int): Int? =
 
 data class Line(val number: String, val mode: Mode, val agency: String, val directions: List<LineDirection>, val ref: LineRef? = null)
 
-data class Place(val name: String, val area: String, val point: GeoPoint)
+/** [noStreet] is true for a place with a name, like a library, while [area] says only its city. */
+data class Place(val name: String, val area: String, val point: GeoPoint, val noStreet: Boolean = false)
