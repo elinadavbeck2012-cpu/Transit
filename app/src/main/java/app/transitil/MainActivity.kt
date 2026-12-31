@@ -148,6 +148,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
         vm.checkApp(false)
         vm.resumeAlerts()
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) vm.left() }
 
     /** Trains are like an app of their own: no bar at the bottom, and a button to leave. */
     fun openTrains() = nav.navigate(TRAINS) { launchSingleTop = true }
@@ -333,6 +334,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 val state by vm.routeState.collectAsStateWithLifecycle()
                 val arrivals by vm.rideArrivals.collectAsStateWithLifecycle()
                 LaunchedEffect(state) { vm.watchRides((state as? RouteState.Found)?.trips.orEmpty().mapNotNull { it.rides.firstOrNull() }, false) }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.routeShown() }
                 // After Android closed the app in the background there is no request to show.
                 LaunchedEffect(request) { if (request == null) nav.popBackStack(HOME, false) }
                 RouteScreen(

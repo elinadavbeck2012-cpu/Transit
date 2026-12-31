@@ -39,6 +39,8 @@ import app.transitil.data.UpdateResult
 import app.transitil.data.arrangeItineraries
 import app.transitil.data.lastItineraries
 import app.transitil.data.nextMorning
+import app.transitil.location.Position
+import app.transitil.location.current
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
@@ -58,6 +60,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -163,9 +166,14 @@ class AppViewModel(private val services: Services) : ViewModel() {
     /** Called when the app returns to the front or a permission dialog closes. */
     fun refreshLocationSettings() { locationSettings.value = readLocationSettings() }
 
-    val location: StateFlow<GeoPoint?> = locationSettings
-        .flatMapLatest { (allowed, on) -> if (allowed && on) services.location.updates() else flowOf<GeoPoint?>(null) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000), null)
+    /** Forgotten as soon as nothing follows it. Otherwise the app would open with the place where it was last closed. */
+    private val position: StateFlow<Position?> = locationSettings
+        .flatMapLatest { (allowed, on) -> if (allowed && on) services.location.updates() else flowOf<Position?>(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(3_000, 0), null)
+
+    val location: StateFlow<GeoPoint?> = position.map { it?.point }
+        .distinctUntilChanged { a, b -> a != null && b != null && a.metersTo(b) < 10 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
 
     val nearby: StateFlow<NearbyState> = combine(
         locationSettings, location.distinctUntilChanged { a, b -> a != null && b != null && a.metersTo(b) < 25 }, timetable,
@@ -291,6 +299,8 @@ class AppViewModel(private val services: Services) : ViewModel() {
 
     /** Arrivals at the three nearest stops. More would come close to the limit of the live source. */
     val nearbyArrivals: StateFlow<Map<Int, StopArrivals>> = nearby
+        // What is known stays while the location is looked for again.
+        .filter { it != NearbyState.Locating }
         .map { state -> (state as? NearbyState.Found)?.stops.orEmpty().take(3).map { it.stop.id } }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
@@ -341,24 +351,15 @@ class AppViewModel(private val services: Services) : ViewModel() {
         }
     }
 
-    /** Asks once. The answer stays until the user asks for something else, so the list does not move under their finger. */
+    /** Asks once. The answer stays until the user asks for something else or comes back to the app, so the list does not move under their finger. */
     fun plan() {
         val request = routeRequest.value ?: return
         planning?.cancel()
+        plannedAt = Instant.now()
         planning = viewModelScope.launch {
             routeState.value = RouteState.Loading
-            val from = request.from?.point ?: run {
-                refreshLocationSettings()
-                combine(locationSettings, location) { (allowed, on), point ->
-                    routeState.value = when {
-                        !allowed -> RouteState.NeedsPermission
-                        !on -> RouteState.LocationOff
-                        point == null -> RouteState.Locating
-                        else -> RouteState.Loading
-                    }
-                    point
-                }.filterNotNull().first()
-            }
+            val from = request.from?.point ?: here()
+            routeState.value = RouteState.Loading
             val asked = Instant.now()
             val time = request.time ?: asked
             routeState.value = try {
@@ -378,6 +379,29 @@ class AppViewModel(private val services: Services) : ViewModel() {
                 RouteState.Unavailable
             }
         }
+    }
+
+    private suspend fun here(): GeoPoint {
+        refreshLocationSettings()
+        return locationSettings.mapLatest { (allowed, on) ->
+            routeState.value = when {
+                !allowed -> RouteState.NeedsPermission
+                !on -> RouteState.LocationOff
+                else -> RouteState.Locating
+            }
+            if (allowed && on) position.filterNotNull().current() else null
+        }.filterNotNull().first().point
+    }
+
+    private var plannedAt = Instant.MIN
+    private var leftAt = Instant.MIN
+    /** The user went to another app or locked the phone. */
+    fun left(now: Instant = Instant.now()) { leftAt = now }
+
+    /** Back in the app, a route from here or for now is looked for again. After a quick look elsewhere it stays as it was. */
+    fun routeShown(now: Instant = Instant.now()) {
+        val request = routeRequest.value ?: return
+        if ((request.from == null || request.time == null) && plannedAt < leftAt && plannedAt < now.minusSeconds(30)) plan()
     }
 
     private suspend fun withOtherLines(found: List<Itinerary>): List<Itinerary> = withContext(Dispatchers.IO) {

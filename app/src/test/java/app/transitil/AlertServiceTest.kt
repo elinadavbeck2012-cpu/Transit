@@ -18,6 +18,7 @@ import app.transitil.data.LiveVehicle
 import app.transitil.data.Mode
 import app.transitil.data.RealtimeSource
 import app.transitil.location.LocationSource
+import app.transitil.location.Position
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -47,7 +48,7 @@ class AlertTestApp : TransitApp() {
             override val location = object : LocationSource {
                 override fun hasPermission() = false
                 override fun isEnabled() = false
-                override fun updates() = flowOf<GeoPoint>()
+                override fun updates() = flowOf<Position>()
             }
         }
     }

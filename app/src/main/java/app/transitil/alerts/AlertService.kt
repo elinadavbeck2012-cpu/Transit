@@ -86,7 +86,7 @@ class AlertService : Service() {
                     nextCheck = now.plusSeconds(if (wait > Duration.ofMinutes(15)) 60 else 30)
                 }
                 if (tracker.wantsLocation(now)) {
-                    if (locating == null) locating = scope.launch { services.location.updates().collect { here = Instant.now() to it } }
+                    if (locating == null) locating = scope.launch { services.location.updates().collect { here = it.at to it.point } }
                 } else {
                     locating?.cancel()
                     locating = null
