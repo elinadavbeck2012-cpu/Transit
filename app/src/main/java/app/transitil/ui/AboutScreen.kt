@@ -101,6 +101,7 @@ fun AboutScreen(
                 Link(stringResource(R.string.about_source_map), "https://openfreemap.org/", onLink)
                 Link(stringResource(R.string.about_source_osm), "https://www.openstreetmap.org/copyright", onLink)
                 Link(stringResource(R.string.about_source_streets), "https://docs.overturemaps.org/attribution/", onLink)
+                Link(stringResource(R.string.about_source_icons), "https://lucide.dev/license", onLink)
                 Link(stringResource(R.string.about_source_code), TransitApp.REPOSITORY, onLink)
             }
             Section(stringResource(R.string.about_privacy)) { Text(stringResource(R.string.about_privacy_text), Modifier.padding(16.dp)) }

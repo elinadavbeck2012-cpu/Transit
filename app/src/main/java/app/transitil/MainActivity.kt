@@ -288,7 +288,7 @@ fun TransitRoot(vm: AppViewModel, open: (Intent) -> Unit) {
                 FavoritesScreen(
                     favorites?.withoutTrains(), arrivals, padding, onStop = ::openStop,
                     onLine = { nav.navigate("line/${it.routeId}") }, onSearch = ::openSearch,
-                    places = places, onPlace = ::routeTo, onEditPlace = { editPlace(it.draft()) },
+                    places = places, onPlace = ::routeTo, onEditPlace = { editPlace(it.draft()) }, onMovePlace = { place, later -> vm.movePlace(place, later) },
                     onNewPlace = { newPlace(if (places.none { it.icon == PlaceIcon.HOME }) PlaceIcon.HOME else PlaceIcon.STAR) },
                 )
             }

@@ -571,8 +571,9 @@ class AppViewModel(private val services: Services) : ViewModel() {
         val draft = editing.value ?: return
         val at = draft.address ?: return
         val place = SavedPlace(draft.id, draft.name.trim(), draft.icon, at.name, at.area, at.point.lat, at.point.lon)
-        viewModelScope.launch(Dispatchers.IO) { services.favorites.add(place) }
+        viewModelScope.launch(Dispatchers.IO) { services.favorites.save(place) }
     }
+    fun movePlace(place: SavedPlace, later: Boolean) = viewModelScope.launch(Dispatchers.IO) { services.favorites.movePlace(place.id, later) }
     fun removePlace(place: SavedPlace) = viewModelScope.launch(Dispatchers.IO) {
         services.favorites.removePlace(place.id)
         removed.value = place

@@ -1,5 +1,6 @@
 package app.transitil
 
+import androidx.lifecycle.viewModelScope
 import app.transitil.alerts.PhoneAlerts
 import app.transitil.data.AppUpdates
 import app.transitil.data.GeoPoint
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -47,7 +49,18 @@ class PositionTest {
     private val a = GeoPoint(32.0, 34.80)
     private val b = GeoPoint(32.0, 34.83)
 
-    @After fun stop() { context.deleteDatabase("user.db") }
+    private var db: UserDb? = null
+
+    /** The view model must be done with the database before it goes. Otherwise its error would fail another test. */
+    @After fun stop() {
+        db?.let {
+            val work = vm.viewModelScope.coroutineContext.job
+            work.cancel()
+            until("still working") { work.isCompleted }
+            it.close()
+        }
+        context.deleteDatabase("user.db")
+    }
 
     /** What [current] picks from positions of (seconds until it comes, age, accuracy, place), and after how many seconds. */
     private fun pick(vararg given: List<Any>): Pair<GeoPoint, Long> {
@@ -81,10 +94,10 @@ class PositionTest {
     private var here = a
     private val origins = mutableListOf<GeoPoint>()
     private val vm by lazy {
-        val db = UserDb.open(context)
+        val user = UserDb.open(context).also { db = it }
         AppViewModel(object : Services by (Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Services::class.java)) { _, m, _ -> error(m.name) } as Services) {
             override val timetable = TimetableStore(context, OkHttpClient(), "http://localhost/".toHttpUrl())
-            override val favorites = db.favorites()
+            override val favorites = user.favorites()
             override val alerts = PhoneAlerts(context)
             override val updates = AppUpdates(context, OkHttpClient(), "http://localhost/".toHttpUrl(), 1)
             override val realtime = object : RealtimeSource {

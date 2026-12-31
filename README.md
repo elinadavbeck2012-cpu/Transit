@@ -64,6 +64,6 @@
 
 [CLAUDE.md](CLAUDE.md) · [לוח הזמנים](docs/database.md) · [חתימה](docs/signing.md) · [דוח בדיקות](docs/test-report.md)
 
-הקוד ברישיון [Apache 2.0](LICENSE). הגופן Rubik ברישיון [OFL](licenses/Rubik-OFL.txt).
+הקוד ברישיון [Apache 2.0](LICENSE). הגופן Rubik ברישיון [OFL](licenses/Rubik-OFL.txt). חלק מהסמלים מ-[Lucide](https://lucide.dev), ברישיון [ISC](licenses/lucide.txt).
 
 </div>

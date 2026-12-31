@@ -71,15 +71,62 @@ class FavoritesTest {
     @Test fun `places keep their id when edited and home comes first`() = runBlocking {
         val user = UserDb.open(context)
         val dao = user.favorites()
-        dao.add(SavedPlace(0, "בית ספר", PlaceIcon.SCHOOL, "אלף 1", "דוגמה", 32.0, 34.8))
-        dao.add(SavedPlace(0, "בית", PlaceIcon.HOME, "בית 2", "דוגמה", 32.1, 34.8))
+        dao.save(SavedPlace(0, "בית ספר", PlaceIcon.SCHOOL, "אלף 1", "דוגמה", 32.0, 34.8))
+        dao.save(SavedPlace(0, "בית", PlaceIcon.HOME, "בית 2", "דוגמה", 32.1, 34.8))
         assertEquals(listOf("בית", "בית ספר"), dao.places().first().map { it.name })
         val school = dao.places().first().last()
-        dao.add(school.copy(name = "חוג"))
+        dao.save(school.copy(name = "חוג", position = 0))
         assertEquals(listOf("בית", "חוג"), dao.places().first().map { it.name })
         assertEquals(Place("חוג", "אלף 1", GeoPoint(32.0, 34.8)), dao.places().first().last().asPlace())
         dao.removePlace(school.id)
         assertEquals(1, dao.places().first().size)
+        user.close()
+    }
+
+    @Test fun `the user decides the order of places`() = runBlocking {
+        val user = UserDb.open(context)
+        val dao = user.favorites()
+        suspend fun names() = dao.places().first().joinToString("") { it.name }
+        for (name in listOf("א", "ב", "ג")) dao.save(SavedPlace(0, name, PlaceIcon.STAR, "", "", 32.0, 34.8))
+        assertEquals("אבג", names())
+        val id = dao.placesNow().associate { it.name to it.id }
+        dao.movePlace(id.getValue("ג"), false)
+        assertEquals("אגב", names())
+        dao.movePlace(id.getValue("א"), true)
+        assertEquals("גאב", names())
+        dao.movePlace(id.getValue("ג"), false)
+        dao.movePlace(id.getValue("ב"), true)
+        assertEquals("the ends stay", "גאב", names())
+        dao.save(dao.placesNow()[1].copy(icon = PlaceIcon.MALL, position = 0))
+        dao.save(SavedPlace(0, "ד", PlaceIcon.BASKETBALL, "", "", 32.0, 34.8))
+        assertEquals("גאבד", names())
+        // Removed and put back.
+        val removed = dao.placesNow()[1]
+        dao.removePlace(removed.id)
+        dao.add(removed)
+        assertEquals("גאבד", names())
+        user.close()
+    }
+
+    @Test fun `places saved by an older version stay, in the same order`() = runBlocking {
+        val schema = org.json.JSONObject(java.io.File("schemas/app.transitil.data.UserDb/1.json").readText()).getJSONObject("database")
+        val file = context.getDatabasePath("user.db").apply { parentFile!!.mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) tables.getJSONObject(i).let { old.execSQL(it.getString("createSql").replace("\${TABLE_NAME}", it.getString("tableName"))) }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            old.execSQL("insert into stop values (7, 70, 'תחנה', '', 1)")
+            listOf("1, 'בית ספר', 'SCHOOL'", "2, 'קניון', 'STAR'", "5, 'בית', 'HOME'", "6, 'סניף', 'STAR'")
+                .forEach { old.execSQL("insert into place values ($it, 'אלף 1', 'דוגמה', 32.0, 34.8)") }
+            old.version = 1
+        }
+        val user = UserDb.open(context)
+        val dao = user.favorites()
+        assertEquals(listOf("בית", "בית ספר", "קניון", "סניף"), dao.places().first().map { it.name })
+        assertEquals(listOf(7), dao.stops().first().map { it.id })
+        dao.movePlace(6, false)
+        assertEquals(listOf("בית", "בית ספר", "סניף", "קניון"), dao.places().first().map { it.name })
         user.close()
     }
 

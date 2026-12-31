@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -447,10 +448,30 @@ class ScreensTest {
         compose.onNodeWithText("שמירה").performClick()
         assertEquals("no address yet", 0, saves)
         compose.onNodeWithText("בחירת כתובת").performClick()
-        compose.onNodeWithText("עבודה").performClick()
+        compose.onNodeWithContentDescription("עבודה").performClick()
         assertEquals("עבודה", draft.name)
+        compose.onNodeWithContentDescription("כדורסל").performClick()
+        assertEquals(PlaceIcon.BASKETBALL, draft.icon)
+        draft = draft.copy(name = "חוג")
+        compose.onNodeWithContentDescription("קניון").performClick()
+        assertEquals("a name of the user's own stays", "חוג", draft.name)
         compose.onNodeWithText("שמירה").performClick()
         assertEquals(1, saves)
+    }
+
+    @Test fun favoritesOrder() {
+        val moves = mutableListOf<Pair<Int, Boolean>>()
+        val places = saved + SavedPlace(3, "קניון", PlaceIcon.MALL, "אלף 3", "דוגמה", 32.0, 34.8) + SavedPlace(4, "סניף", PlaceIcon.PEOPLE, "ליד אלף, דוגמה", "", 32.0, 34.8)
+        show("favorites-order") {
+            FavoritesScreen(FavoritesState(emptyList(), emptyList(), true), emptyMap(), none, {}, {}, {}, places = places, onMovePlace = { p, later -> moves += p.id to later })
+        }
+        compose.onNodeWithText("שינוי סדר").performClick()
+        compose.onRoot().captureRoboImage("build/screens/favorites-ordering.png")
+        compose.onNodeWithContentDescription("הזזה למעלה: סניף").performClick()
+        compose.onNodeWithContentDescription("הזזה למטה: בית").performClick()
+        compose.onNodeWithContentDescription("הזזה למעלה: בית").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("הזזה למטה: סניף").assertIsNotEnabled()
+        assertEquals(listOf(4 to false, 1 to true), moves)
     }
 
     @Test fun placeEditingLarge() = show("place-edit-large", font = 2f) { PlaceScreen(saved[1].draft(), none, {}, {}, {}, {}, {}) }
